@@ -412,3 +412,47 @@ describe('inviteGenerator ProcessorService — processTick', () => {
     expect(elapsedMs).toBeGreaterThanOrEqual(80);
   });
 });
+
+describe('inviteGenerator ProcessorService — a crashing acceptance', () => {
+  const POISON = 'acceptance-poison' as InviteAcceptance.InviteAcceptanceId;
+  const OK = 'acceptance-ok' as InviteAcceptance.InviteAcceptanceId;
+
+  it('a defect in SetAcceptanceDiscordCode closes that row and the next acceptance still gets its invite', async () => {
+    const set: string[] = [];
+    const { calls: rpcCalls, layer: rpcLayer } = makeRpc(
+      [makeAcceptance({ acceptance_id: POISON }), makeAcceptance({ acceptance_id: OK })],
+      {
+        'Invite/SetAcceptanceDiscordCode': (args: { acceptance_id: string }) => {
+          if (args.acceptance_id === POISON) return Effect.die(new Error('server died'));
+          set.push(args.acceptance_id);
+          return Effect.void;
+        },
+      },
+    );
+    const { layer: restLayer } = makeRest();
+
+    await runProcessTick(rpcLayer, restLayer);
+
+    expect(rpcCalls.MarkAcceptanceFailed).toHaveLength(1);
+    expect(rpcCalls.MarkAcceptanceFailed[0]).toMatchObject({
+      acceptance_id: POISON,
+      error_code: 'unknown',
+    });
+    expect(set).toEqual([OK]);
+  });
+
+  it('a defect in MarkAcceptanceFailed itself does not stop the rest of the batch', async () => {
+    const { calls: rpcCalls, layer: rpcLayer } = makeRpc(
+      [
+        makeAcceptance({ acceptance_id: POISON, bot_present: false }),
+        makeAcceptance({ acceptance_id: OK }),
+      ],
+      { 'Invite/MarkAcceptanceFailed': () => Effect.die(new Error('server died')) },
+    );
+    const { layer: restLayer } = makeRest();
+
+    await runProcessTick(rpcLayer, restLayer);
+
+    expect(rpcCalls.SetAcceptanceDiscordCode.map((c) => c.acceptance_id)).toEqual([OK]);
+  });
+});

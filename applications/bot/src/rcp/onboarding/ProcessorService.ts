@@ -12,6 +12,7 @@ import { isPermanentError } from '~/rest/discordErrors.js';
 import { retryPolicy } from '~/rest/utils.js';
 import { OnboardingRoleCache } from '../../services/OnboardingRoleCache.js';
 import { SyncRpc, type SyncRpcClient } from '../../services/SyncRpc.js';
+import { catchSyncFailure } from '../recordSyncFailure.js';
 import { classifyOnboardingError } from './errorClassifier.js';
 import type { OnboardingTeamView, WelcomeScreenStrings } from './payloadBuilders.js';
 import { buildWelcomeScreenPayload } from './payloadBuilders.js';
@@ -268,7 +269,9 @@ const makeProcessTeam =
           }),
         ),
       ),
-      Effect.catch((error) => {
+      // `catchSyncFailure`, not `Effect.catch`: a DEFECT (a server RPC that died) must mark
+      // the team failed too, or its row sits in 'syncing' forever — nothing re-claims those.
+      catchSyncFailure((error) => {
         const classified = classifyOnboardingError(error, team);
         return cache.invalidate(team.guild_id).pipe(
           Effect.flatMap(() =>
@@ -305,7 +308,23 @@ export const ProcessorService = Effect.Do.pipe(
       Effect.flatMap((teams) =>
         teams.length === 0
           ? Effect.void
-          : Effect.all(Array.map(teams, processTeam), { concurrency: 1 }).pipe(
+          : Effect.all(
+              Array.map(teams, (team) =>
+                // The server flips the WHOLE batch to 'syncing' when it hands it over, and
+                // only re-claims 'pending' rows. A defect that killed the tick here would
+                // strand every team after this one in 'syncing' permanently, so contain it.
+                // `suspend` because `processTeam` can throw before it returns an Effect.
+                Effect.suspend(() => processTeam(team)).pipe(
+                  Effect.catchDefect((defect) =>
+                    Effect.logError(
+                      `Onboarding sync crashed for team ${team.team_id}; continuing with the rest of the batch`,
+                      defect,
+                    ),
+                  ),
+                ),
+              ),
+              { concurrency: 1 },
+            ).pipe(
               Effect.tap(() => Effect.logInfo(`Processed ${teams.length} onboarding sync team(s)`)),
               Effect.asVoid,
             ),

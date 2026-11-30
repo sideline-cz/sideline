@@ -3,6 +3,7 @@ import { Bind } from '@sideline/effect-lib';
 import { DiscordREST } from 'dfx/DiscordREST';
 import { Array, Duration, Effect, Metric, Option, type ServiceMap } from 'effect';
 import { SyncRpc, type SyncRpcClient } from '../../services/SyncRpc.js';
+import { catchSyncFailure } from '../recordSyncFailure.js';
 import { classifyInviteGeneratorError } from './errorClassifier.js';
 
 const inviteGeneratorTotal = Metric.counter('invite_generator_total', {
@@ -93,7 +94,11 @@ const processWelcomeChannel = (
           ),
           // CC-0 / blocker 2: a first failure is not automatically terminal. The classifier says
           // which; only a terminal classification is allowed to write `discord_code_error_code`.
-          Effect.catch((error) => {
+          //
+          // `catchSyncFailure`, not `Effect.catch`: a DEFECT (a server RPC that died) is
+          // classified too. It lands on `unknown`, which is terminal, so the row closes. Left
+          // open, it would stay first in the queue and mint a fresh Discord invite every tick.
+          catchSyncFailure((error) => {
             const classified = classifyInviteGeneratorError(error);
 
             return classified.terminal
@@ -145,6 +150,15 @@ const makeProcessAcceptance =
         )
     ).pipe(
       Effect.asVoid,
+      // Last resort for a defect outside the classifier above (`MarkAcceptanceFailed` itself
+      // dying). Without it one acceptance kills the tick, and since rows are polled oldest
+      // first, every acceptance behind it never gets an invite.
+      Effect.catchDefect((defect) =>
+        Effect.logError(
+          `Invite generation crashed for acceptance ${acceptance.acceptance_id}; continuing with the rest of the batch`,
+          defect,
+        ),
+      ),
       Effect.withSpan('sync/invite_generator', {
         attributes: {
           'acceptance.id': acceptance.acceptance_id,
