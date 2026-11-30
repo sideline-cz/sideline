@@ -5,7 +5,7 @@ import { Array, DateTime, Effect, Metric } from 'effect';
 import { env } from '../../env.js';
 import { syncEventsProcessedTotal } from '../../metrics.js';
 import { SyncRpc } from '../../services/SyncRpc.js';
-import { recordSyncFailure } from '../recordSyncFailure.js';
+import { catchSyncFailure, recordSyncFailure } from '../recordSyncFailure.js';
 import { handleTeamChallengeReady } from './handleTeamChallengeReady.js';
 
 // Structural narrowing helper — avoids an `as` cast.
@@ -53,7 +53,7 @@ const processEvent = Effect.Do.pipe(
               1,
             ),
           ),
-          Effect.catch((error) =>
+          catchSyncFailure((error) =>
             recordSyncFailure(
               rpc['TeamChallenge/MarkTeamChallengeFailed']({
                 eventId: event.id,

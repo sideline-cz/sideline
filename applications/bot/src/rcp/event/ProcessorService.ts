@@ -3,7 +3,7 @@ import { Bind } from '@sideline/effect-lib';
 import { DiscordREST } from 'dfx/DiscordREST';
 import { Array, Effect, Match, Metric } from 'effect';
 import { syncEventsProcessedTotal } from '~/metrics.js';
-import { recordSyncFailure } from '~/rcp/recordSyncFailure.js';
+import { catchSyncFailure, recordSyncFailure } from '~/rcp/recordSyncFailure.js';
 import { POLL_BATCH_SIZE } from '~/rest/utils.js';
 import { SyncRpc } from '~/services/SyncRpc.js';
 import { ChannelReorderSemaphore } from './ChannelReorderSemaphore.js';
@@ -63,7 +63,7 @@ const processEvent = Effect.Do.pipe(
               1,
             ),
           ),
-          Effect.catch((error) =>
+          catchSyncFailure((error) =>
             recordSyncFailure(
               rpc['Event/MarkEventFailed']({ id: event.id, error: String(error) }),
               {

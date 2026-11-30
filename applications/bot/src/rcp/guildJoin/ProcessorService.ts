@@ -3,7 +3,7 @@ import { DiscordREST } from 'dfx/DiscordREST';
 import { Array, Effect, Metric } from 'effect';
 import { syncEventsProcessedTotal } from '../../metrics.js';
 import { SyncRpc } from '../../services/SyncRpc.js';
-import { recordSyncFailure } from '../recordSyncFailure.js';
+import { catchSyncFailure, recordSyncFailure } from '../recordSyncFailure.js';
 
 export interface PendingGuildJoin {
   readonly id: string;
@@ -35,7 +35,7 @@ const processEvent = Effect.Do.pipe(
                 1,
               ),
             ),
-            Effect.catch((error) =>
+            catchSyncFailure((error) =>
               recordSyncFailure(
                 rpc['Guild/MarkGuildJoinFailed']({ id: event.id, error: String(error) }),
                 {

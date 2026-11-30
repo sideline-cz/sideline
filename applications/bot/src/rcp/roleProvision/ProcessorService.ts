@@ -5,7 +5,7 @@ import { Array, Cause, Effect, Metric } from 'effect';
 import { syncEventsProcessedTotal } from '../../metrics.js';
 import { POLL_BATCH_SIZE } from '../../rest/utils.js';
 import { SyncRpc } from '../../services/SyncRpc.js';
-import { recordSyncFailure } from '../recordSyncFailure.js';
+import { catchSyncFailure, recordSyncFailure } from '../recordSyncFailure.js';
 import { handleProvisionRole } from './handleProvisionRole.js';
 
 const processEvent = Effect.Do.pipe(
@@ -23,7 +23,7 @@ const processEvent = Effect.Do.pipe(
               1,
             ),
           ),
-          Effect.catch((error) =>
+          catchSyncFailure((error) =>
             recordSyncFailure(
               rpc['RoleProvision/MarkFailed']({
                 id: event.id,

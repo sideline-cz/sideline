@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
-import { recordSyncFailure } from '~/rcp/recordSyncFailure.js';
+import { catchSyncFailure, recordSyncFailure } from '~/rcp/recordSyncFailure.js';
 
 describe('recordSyncFailure', () => {
   it('returns the mark-failed RPC result unchanged', () => {
@@ -23,5 +23,22 @@ describe('recordSyncFailure', () => {
       }),
     );
     expect(exit._tag).toBe('Failure');
+  });
+});
+
+describe('catchSyncFailure', () => {
+  it('hands a typed failure to the handler unchanged', () => {
+    const result = Effect.runSync(
+      Effect.fail('discord-down').pipe(catchSyncFailure((error) => Effect.succeed(error))),
+    );
+    expect(result).toBe('discord-down');
+  });
+
+  it('hands a defect to the handler instead of killing the tick', () => {
+    const boom = new Error('boom');
+    const result = Effect.runSync(
+      Effect.die(boom).pipe(catchSyncFailure((error) => Effect.succeed(error))),
+    );
+    expect(result).toBe(boom);
   });
 });

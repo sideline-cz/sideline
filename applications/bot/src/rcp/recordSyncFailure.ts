@@ -1,4 +1,4 @@
-import { Effect, Metric } from 'effect';
+import { Cause, Effect, Metric } from 'effect';
 import { syncEventsFailedTotal } from '../metrics.js';
 
 /** Wrap an already-issued "mark event failed" RPC effect with the identical
@@ -9,7 +9,7 @@ import { syncEventsFailedTotal } from '../metrics.js';
  * personalEvents has no mark-failed tail, so they intentionally do not use this.)
  *
  * Returns the mark-failed effect (order preserved: log first, then metric) so the
- * caller can write `Effect.catch((error) => recordSyncFailure(rpc['X/MarkFailed'](…), …))`.
+ * caller can write `catchSyncFailure((error) => recordSyncFailure(rpc['X/MarkFailed'](…), …))`.
  * The mark-failed RPC call stays at the call site because its method name, id field,
  * and error-stringification legitimately vary per domain. */
 export const recordSyncFailure = <A, E, R>(
@@ -25,3 +25,12 @@ export const recordSyncFailure = <A, E, R>(
       ),
     ),
   );
+
+/** `Effect.catch` for a ProcessorService's per-event pipeline that also catches DEFECTS.
+ *
+ * With plain `Effect.catch` a defect (e.g. a server RPC that died) skipped the mark-failed
+ * call and killed the whole tick. The event stayed first in the queue, so every later event
+ * in the batch never ran, on every poll — one bad event blocked that sync type for everyone.
+ * It took down channel sync for three days before this existed. */
+export const catchSyncFailure = <A, E, R>(onFailure: (error: unknown) => Effect.Effect<A, E, R>) =>
+  Effect.catchCause((cause: Cause.Cause<unknown>) => onFailure(Cause.squash(cause)));
