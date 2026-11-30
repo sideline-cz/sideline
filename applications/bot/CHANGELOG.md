@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.60.2
+
+### 🐛 Fixes
+- a crashing event no longer blocks the bot's other sync queues (#855)
+
 ## 0.60.1
 
 ### 🐛 Fixes
