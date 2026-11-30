@@ -5,7 +5,7 @@ import { Array, Cause, Effect, Match, Metric } from 'effect';
 import { syncEventsProcessedTotal } from '../../metrics.js';
 import { POLL_BATCH_SIZE } from '../../rest/utils.js';
 import { SyncRpc } from '../../services/SyncRpc.js';
-import { recordSyncFailure } from '../recordSyncFailure.js';
+import { catchSyncFailure, recordSyncFailure } from '../recordSyncFailure.js';
 import { handleBankTokenExpiring } from './handleBankTokenExpiring.js';
 import { handlePaymentReminderReady } from './handlePaymentReminderReady.js';
 
@@ -38,7 +38,7 @@ const processEvent = Effect.Do.pipe(
               1,
             ),
           ),
-          Effect.catch((error) =>
+          catchSyncFailure((error) =>
             recordSyncFailure(
               rpc['Finance/MarkPaymentReminderFailed']({
                 id: event.id,
@@ -96,7 +96,7 @@ const processBankTokenExpiryEvent = Effect.Do.pipe(
               1,
             ),
           ),
-          Effect.catch((error) =>
+          catchSyncFailure((error) =>
             recordSyncFailure(
               rpc['Finance/MarkBankTokenExpiryFailed']({
                 id: event.id,

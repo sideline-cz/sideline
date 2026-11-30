@@ -5,7 +5,7 @@ import { Array, Effect, Match, Metric } from 'effect';
 import { syncEventsProcessedTotal } from '../../metrics.js';
 import { POLL_BATCH_SIZE } from '../../rest/utils.js';
 import { SyncRpc } from '../../services/SyncRpc.js';
-import { recordSyncFailure } from '../recordSyncFailure.js';
+import { catchSyncFailure, recordSyncFailure } from '../recordSyncFailure.js';
 import { handleAchievementEarned } from './handleAchievementEarned.js';
 
 const action: (
@@ -33,7 +33,7 @@ const processEvent = Effect.Do.pipe(
               1,
             ),
           ),
-          Effect.catch((error) =>
+          catchSyncFailure((error) =>
             recordSyncFailure(
               rpc['Achievement/MarkEventFailed']({ id: event.id, error: String(error) }),
               {
