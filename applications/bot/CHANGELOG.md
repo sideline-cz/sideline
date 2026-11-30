@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.60.3
+
+### 🐛 Fixes
+- a crashing invite or onboarding sync no longer takes the rest of the batch with it (#857)
+
 ## 0.60.2
 
 ### 🐛 Fixes
