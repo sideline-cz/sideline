@@ -235,8 +235,8 @@ const makeProcessTeam =
 
     // Reconcile BEFORE the welcome-screen patch. `patchWelcomeScreen` has no catch, and a
     // rejection (50035 WELCOME_CHANNEL_PERMISSIONS_REQUIRED is a real, recurring one —
-    // see errorClassifier.ts) marks the row 'failed'. `claimPendingOnboardingSyncs` only
-    // re-claims 'pending' rows, so anything sequenced after the patch is lost forever for
+    // see errorClassifier.ts) marks the row 'failed'. `claimPendingOnboardingSyncs` never
+    // re-claims a 'failed' row, so anything sequenced after the patch is lost forever for
     // that team. The reconcile is the one leg that cannot fail, so it goes first.
     const syncDiscord = disableOnboarding.pipe(
       Effect.flatMap(() => reconcileVerifyIntro(discord, team)),
@@ -270,7 +270,8 @@ const makeProcessTeam =
         ),
       ),
       // `catchSyncFailure`, not `Effect.catch`: a DEFECT (a server RPC that died) must mark
-      // the team failed too, or its row sits in 'syncing' forever — nothing re-claims those.
+      // the team failed too, or its row sits in 'syncing' until the server's stale re-claim
+      // hands it back, only to crash the same way again.
       catchSyncFailure((error) => {
         const classified = classifyOnboardingError(error, team);
         return cache.invalidate(team.guild_id).pipe(
@@ -310,9 +311,9 @@ export const ProcessorService = Effect.Do.pipe(
           ? Effect.void
           : Effect.all(
               Array.map(teams, (team) =>
-                // The server flips the WHOLE batch to 'syncing' when it hands it over, and
-                // only re-claims 'pending' rows. A defect that killed the tick here would
-                // strand every team after this one in 'syncing' permanently, so contain it.
+                // The server flips the WHOLE batch to 'syncing' when it hands it over. A defect
+                // that killed the tick here would leave every team after this one waiting for the
+                // server's stale-claim re-claim (10 minutes) instead of syncing now, so contain it.
                 // `suspend` because `processTeam` can throw before it returns an Effect.
                 Effect.suspend(() => processTeam(team)).pipe(
                   Effect.catchDefect((defect) =>

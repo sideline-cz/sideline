@@ -150,13 +150,20 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // Also re-claims a row left in 'syncing': the bot takes the whole batch at once, so a bot
+  // restart (every deploy) or a failed mark-done/mark-failed call used to strand it for good.
+  // ponytail: one flat 10 minutes, far longer than a 20-team tick takes; a row whose marks
+  // keep failing is retried at that pace forever. Add an attempts cap if one ever loops.
   const claimPendingOnboardingSyncs = (limit: number) =>
     sql`
       WITH claimed AS (
-        UPDATE teams SET onboarding_sync_status = 'syncing'
+        UPDATE teams SET onboarding_sync_status = 'syncing',
+                         onboarding_sync_claimed_at = now()
         WHERE id IN (
           SELECT id FROM teams
           WHERE onboarding_sync_status = 'pending'
+             OR (onboarding_sync_status = 'syncing'
+                 AND onboarding_sync_claimed_at < now() - interval '10 minutes')
           LIMIT ${limit}
           FOR UPDATE SKIP LOCKED
         )

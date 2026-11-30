@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import type { Discord, Team, User } from '@sideline/domain';
 import { Effect, Layer, Option } from 'effect';
+import { SqlClient } from 'effect/unstable/sql';
 import { beforeEach } from 'vitest';
 import { TeamsRepository } from '~/repositories/TeamsRepository.js';
 import { UsersRepository } from '~/repositories/UsersRepository.js';
@@ -635,6 +636,42 @@ describe('TeamsRepository', () => {
             if (claimed === undefined)
               throw new Error('claimPendingOnboardingSyncs did not return the team');
             expect(Option.getOrThrow(claimed.verify_intro_template)).toBe('claimed body');
+          }),
+        ),
+        Effect.provide(TestLayer),
+      ),
+  );
+
+  it.effect(
+    "claimPendingOnboardingSyncs re-claims a team stuck in 'syncing' once its claim is stale, and not before",
+    () =>
+      Effect.Do.pipe(
+        Effect.bind('userId', () => createTestUser),
+        Effect.bind('repo', () => TeamsRepository.asEffect()),
+        Effect.bind('sql', () => SqlClient.SqlClient.asEffect()),
+        Effect.bind('team', ({ repo, userId }) =>
+          repo.insert(
+            makeInsert({
+              name: 'Stranded Team',
+              guild_id: '700000000000000004' as Discord.Snowflake,
+              created_by: userId,
+            }),
+          ),
+        ),
+        // The bot takes the batch, then dies before marking the team done or failed.
+        Effect.bind('first', ({ repo }) => repo.claimPendingOnboardingSyncs(50)),
+        // A fresh claim is still in flight: the next poll must not hand it out again.
+        Effect.bind('whileFresh', ({ repo }) => repo.claimPendingOnboardingSyncs(50)),
+        Effect.tap(
+          ({ sql, team }) =>
+            sql`UPDATE teams SET onboarding_sync_claimed_at = now() - interval '11 minutes' WHERE id = ${team.id}`,
+        ),
+        Effect.bind('whenStale', ({ repo }) => repo.claimPendingOnboardingSyncs(50)),
+        Effect.tap(({ first, whileFresh, whenStale, team }) =>
+          Effect.sync(() => {
+            expect(first.map((row) => row.team_id)).toEqual([team.id]);
+            expect(whileFresh).toEqual([]);
+            expect(whenStale.map((row) => row.team_id)).toEqual([team.id]);
           }),
         ),
         Effect.provide(TestLayer),
