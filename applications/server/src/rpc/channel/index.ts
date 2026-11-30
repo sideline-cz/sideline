@@ -9,8 +9,8 @@ import {
   type Team,
   type TeamChannel,
 } from '@sideline/domain';
-import { Bind, LogicError } from '@sideline/effect-lib';
-import { Array, Cause, Data, Effect, flow, Option, Result } from 'effect';
+import { Bind } from '@sideline/effect-lib';
+import { Array, Data, Effect, flow, Option, Result } from 'effect';
 import { ChannelSyncEventsRepository } from '~/repositories/ChannelSyncEventsRepository.js';
 import { DiscordChannelMappingRepository } from '~/repositories/DiscordChannelMappingRepository.js';
 import { GroupsRepository } from '~/repositories/GroupsRepository.js';
@@ -438,23 +438,25 @@ export const ChannelsRpcLive = Effect.Do.pipe(
         rosters.findRosterById(roster_id).pipe(
           Effect.flatMap(
             Option.match({
-              onNone: () => Effect.fail(new Cause.NoSuchElementError()),
+              onNone: () => Effect.void,
               onSome: (existing) =>
-                rosters.update({
-                  id: roster_id,
-                  name: Option.none(),
-                  active: Option.none(),
-                  color: existing.color,
-                  emoji: existing.emoji,
-                  discord_channel_id: Option.some(discord_channel_id),
-                }),
+                rosters
+                  .update({
+                    id: roster_id,
+                    name: Option.none(),
+                    active: Option.none(),
+                    color: existing.color,
+                    emoji: existing.emoji,
+                    discord_channel_id: Option.some(discord_channel_id),
+                  })
+                  .pipe(Effect.asVoid),
             }),
           ),
-          Effect.catchTag(
-            'NoSuchElementError',
-            LogicError.withMessage(() => `Roster ${roster_id} not found when updating channel`),
-          ),
-          Effect.asVoid,
+          // The roster was deleted while its sync event was still queued (archive, then
+          // delete) — found by neither the lookup nor the update. Nothing is left to update;
+          // dying here made the bot replay the event forever and blocked the whole
+          // channel-sync queue behind it.
+          Effect.catchTag('NoSuchElementError', () => Effect.void),
         ),
   ),
   // Managed channel mappings — acquire TeamChannelsRepository lazily inside each handler

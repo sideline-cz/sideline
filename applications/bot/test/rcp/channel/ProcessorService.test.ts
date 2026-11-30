@@ -129,3 +129,63 @@ describe('isPermanentError', () => {
     expect(isPermanentError(makeCodeOnlyErrorResponse(9999))).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// processTick — a defect in one event must not block the events behind it.
+//
+// Production incident: a roster was archived and then deleted before the bot ran its
+// `roster_channel_archived` event. `Channel/UpdateRosterChannel` died server-side, the defect
+// escaped `Effect.catch`, the tick aborted, and the event stayed first in the queue — so no
+// roster role was granted to anyone for three days.
+// ---------------------------------------------------------------------------
+
+describe('processTick', () => {
+  it('marks a defecting event failed and still processes the next one', async () => {
+    const { ChannelRpcEvents } = await import('@sideline/domain');
+    const { DiscordREST } = await import('dfx/DiscordREST');
+    const { Effect, Layer, Option } = await import('effect');
+    const { ProcessorService } = await import('~/rcp/channel/ProcessorService.js');
+    const { SyncRpc } = await import('~/services/SyncRpc.js');
+
+    const archived = (id: string, roster_id: string) =>
+      new ChannelRpcEvents.RosterChannelArchivedEvent({
+        id,
+        team_id: '00000000-0000-4000-8000-000000000010',
+        guild_id: '999999999999999998',
+        roster_id,
+        discord_channel_id: '111111111111111112',
+        discord_role_id: Option.none(),
+        archive_category_id: '333333333333333334',
+      } as any);
+
+    const failed: Array<{ id: string; error: string }> = [];
+    const processed: string[] = [];
+    const rpc: Record<string, (args: any) => unknown> = {
+      'Channel/GetUnprocessedEvents': () =>
+        Effect.succeed([archived('evt-poison', 'roster-gone'), archived('evt-ok', 'roster-ok')]),
+      'Channel/UpdateRosterChannel': ({ roster_id }) =>
+        roster_id === 'roster-gone' ? Effect.die(new Error('Roster not found')) : Effect.void,
+      'Channel/MarkEventProcessed': ({ id }) => Effect.sync(() => processed.push(id)),
+      'Channel/MarkEventFailed': (args) => Effect.sync(() => failed.push(args)),
+    };
+    const stub = (known: Record<string, unknown>) =>
+      new Proxy({} as any, {
+        get: (_: unknown, prop: string) =>
+          typeof prop !== 'string' || prop === 'then'
+            ? undefined
+            : (known[prop] ?? (() => Effect.void)),
+      });
+
+    await Effect.runPromise(
+      ProcessorService.pipe(
+        Effect.flatMap(({ processTick }) => processTick),
+        Effect.provide(
+          Layer.mergeAll(Layer.succeed(SyncRpc, stub(rpc)), Layer.succeed(DiscordREST, stub({}))),
+        ),
+      ) as any,
+    );
+
+    expect(failed.map((f) => f.id)).toEqual(['evt-poison']);
+    expect(processed).toEqual(['evt-ok']);
+  });
+});

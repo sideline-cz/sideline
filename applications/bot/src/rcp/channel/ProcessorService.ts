@@ -1,7 +1,7 @@
 import type { ChannelRpcEvents } from '@sideline/domain';
 import { Bind } from '@sideline/effect-lib';
 import { DiscordREST } from 'dfx/DiscordREST';
-import { Array, Effect, Match, Metric } from 'effect';
+import { Array, Cause, Effect, Match, Metric } from 'effect';
 import { syncEventsProcessedTotal } from '~/metrics.js';
 import { recordSyncFailure } from '~/rcp/recordSyncFailure.js';
 import { isPermanentError } from '~/rest/discordErrors.js';
@@ -71,6 +71,11 @@ const processEvent = Effect.Do.pipe(
     ({ rpc, discord }) =>
       (event: ChannelRpcEvents.UnprocessedChannelEvent) =>
         action(event).pipe(
+          // A Discord call that never returns froze this loop for 16 hours in production
+          // while /health stayed green. Time out so the event is marked failed and retried.
+          // ponytail: one flat budget for every event type; a roster large enough to need
+          // longer for its per-member role grants should get a per-handler budget instead.
+          Effect.timeout('5 minutes'),
           Effect.flatMap(() => rpc['Channel/MarkEventProcessed']({ id: event.id })),
           Effect.tap(() =>
             Metric.update(
@@ -81,18 +86,25 @@ const processEvent = Effect.Do.pipe(
               1,
             ),
           ),
-          Effect.catch((error) =>
-            recordSyncFailure(
+          // `catchCause`, not `catch`: a DEFECT must mark the event failed too. With `catch`
+          // a defect killed the whole tick, so the event stayed first in the queue and every
+          // later event in the batch never ran — one archived-then-deleted roster blocked
+          // all role/channel sync for three days. Same bug rulesQuiz had.
+          // ponytail: a defect is retried every tick with no attempts cap, same as any
+          // transient failure here; add an attempts column if one ever loops for real.
+          Effect.catchCause((cause) => {
+            const error = Cause.squash(cause);
+            return recordSyncFailure(
               isPermanentError(error)
                 ? rpc['Channel/MarkEventPermanentlyFailed']({ id: event.id, error: String(error) })
                 : rpc['Channel/MarkEventFailed']({ id: event.id, error: String(error) }),
               {
                 syncType: 'channel',
                 message: `Failed to process channel sync event ${event.id}`,
-                error,
+                error: cause,
               },
-            ),
-          ),
+            );
+          }),
           Effect.provideService(SyncRpc, rpc),
           Effect.provideService(DiscordREST, discord),
           Effect.withSpan(`sync/channel/${event._tag}`, {
