@@ -781,3 +781,48 @@ describe('OnboardingProcessorService — reconcileVerifyIntro', () => {
     );
   });
 });
+
+describe('OnboardingProcessorService — a crashing team', () => {
+  const OTHER_TEAM_ID = '00000000-0000-0000-0000-000000000011';
+
+  it('a defect in MarkOnboardingSyncDone marks that team failed and the next team still syncs', async () => {
+    const done: string[] = [];
+    const { calls: rpcCalls, layer: rpcLayer } = makeRpc(
+      [makePendingSync(), makePendingSync({ team_id: OTHER_TEAM_ID })],
+      {
+        'Guild/MarkOnboardingSyncDone': (args: any) => {
+          if (args.team_id === TEAM_ID) return Effect.die(new Error('server died'));
+          done.push(args.team_id);
+          return Effect.succeed({ updated: true });
+        },
+      },
+    );
+    const { layer: restLayer } = makeRest();
+    const { layer: cacheLayer } = makeLiveCache();
+
+    await runProcessTick(rpcLayer, restLayer, cacheLayer);
+
+    expect(rpcCalls.MarkOnboardingSyncFailed.map((c: any) => c.team_id)).toEqual([TEAM_ID]);
+    expect(done).toEqual([OTHER_TEAM_ID]);
+  });
+
+  it('a defect in MarkOnboardingSyncFailed itself does not strand the rest of the batch', async () => {
+    const { calls: rpcCalls, layer: rpcLayer } = makeRpc(
+      [makePendingSync(), makePendingSync({ team_id: OTHER_TEAM_ID })],
+      { 'Guild/MarkOnboardingSyncFailed': () => Effect.die(new Error('server died')) },
+    );
+    let patches = 0;
+    const { layer: restLayer } = makeRest({
+      // Only the first team's patch fails, so only it reaches the dying MarkFailed.
+      updateGuildWelcomeScreen: () =>
+        patches++ === 0
+          ? Effect.fail({ _tag: 'ErrorResponse', code: 0, message: 'boom' })
+          : Effect.void,
+    });
+    const { layer: cacheLayer } = makeLiveCache();
+
+    await runProcessTick(rpcLayer, restLayer, cacheLayer);
+
+    expect(rpcCalls.MarkOnboardingSyncDone.map((c: any) => c.team_id)).toEqual([OTHER_TEAM_ID]);
+  });
+});
