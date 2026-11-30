@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.60.1
+
+### 🐛 Fixes
+- one deleted roster no longer blocks all Discord role and channel sync (#853)
+
 ## 0.60.0
 
 ### 🚀 Features
