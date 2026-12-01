@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.92.2
+
+### 🐛 Fixes
+- the server re-claims onboarding syncs stuck in 'syncing' (#858)
+
 ## 0.92.1
 
 ### 🐛 Fixes
