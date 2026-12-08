@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.0
+
+### 🚀 Features
+- split one member's fee assignment into installments (#862)
+
+### 🐛 Fixes
+- a waiver forgives only the unpaid rest, and the fees page can hide settled fees (#861)
+
 ## 0.30.0
 
 ### 🚀 Features
