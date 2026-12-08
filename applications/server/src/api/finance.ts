@@ -188,16 +188,28 @@ const loadAssignmentOfTeam = (
   feeId: Fee.FeeId,
   assignmentId: FeeAssignment.FeeAssignmentId,
 ) =>
-  Effect.all({
-    fee: fees.findById(feeId),
-    assignment: assignments.findById(assignmentId),
-  }).pipe(
-    Effect.flatMap(({ fee, assignment }) =>
-      Option.isSome(fee) && fee.value.team_id === teamId
-        ? Option.isSome(assignment) && assignment.value.fee_id === feeId
-          ? Effect.succeed({ fee: fee.value, assignment: assignment.value })
-          : Effect.fail(assignmentNotFound)
-        : Effect.fail(feeNotFound),
+  Effect.Do.pipe(
+    Effect.bind('fee', () =>
+      fees
+        .findById(feeId)
+        .pipe(
+          Effect.flatMap(
+            Option.match({ onNone: () => Effect.fail(feeNotFound), onSome: Effect.succeed }),
+          ),
+        ),
+    ),
+    Effect.tap(({ fee }) => (fee.team_id !== teamId ? Effect.fail(feeNotFound) : Effect.void)),
+    Effect.bind('assignment', () =>
+      assignments
+        .findById(assignmentId)
+        .pipe(
+          Effect.flatMap(
+            Option.match({ onNone: () => Effect.fail(assignmentNotFound), onSome: Effect.succeed }),
+          ),
+        ),
+    ),
+    Effect.tap(({ assignment }) =>
+      assignment.fee_id !== feeId ? Effect.fail(assignmentNotFound) : Effect.void,
     ),
   );
 
