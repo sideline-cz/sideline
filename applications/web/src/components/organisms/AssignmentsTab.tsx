@@ -41,6 +41,7 @@ interface AssignmentsTabProps {
   onLogPayment?: (assignment: FeeAssignmentView) => void;
   onWaive?: (assignment: FeeAssignmentView) => void;
   onUnwaive?: (assignment: FeeAssignmentView) => void;
+  onSplit?: (assignment: FeeAssignmentView) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -79,6 +80,7 @@ export function AssignmentsTab({
   onLogPayment,
   onWaive,
   onUnwaive,
+  onSplit,
 }: AssignmentsTabProps) {
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('all');
@@ -205,6 +207,18 @@ export function AssignmentsTab({
                             {tr('assignments_tab_actionWaive')}
                           </button>
                         )}
+                        {canManageFees &&
+                          onSplit !== undefined &&
+                          assignment.status !== 'waived' &&
+                          assignment.status !== 'paid' && (
+                            <button
+                              type='button'
+                              className='text-xs underline hover:no-underline'
+                              onClick={() => onSplit(assignment)}
+                            >
+                              {tr('assignments_tab_actionSplit')}
+                            </button>
+                          )}
                         {canManageFees && assignment.status === 'waived' && (
                           <button
                             type='button'

@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import type { Discord, Fee, PaymentReminder, Team, TeamMember, User } from '@sideline/domain';
 import { DateTime, Effect, Layer, Option } from 'effect';
+import { SqlClient } from 'effect/unstable/sql';
 import { beforeEach } from 'vitest';
 import { FeeAssignmentsRepository } from '~/repositories/FeeAssignmentsRepository.js';
 import { FeesRepository } from '~/repositories/FeesRepository.js';
@@ -372,6 +373,60 @@ describe('FeeAssignmentsRepository — findReminderCandidates', () => {
         Effect.sync(() => {
           const match = candidates.find((c) => c.assignment_id === assignment.id);
           expect(match).toBeUndefined();
+        }),
+      ),
+      Effect.provide(TestLayer),
+    ),
+  );
+
+  it.effect('fires a rung again for the next installment after it fired for an earlier one', () =>
+    Effect.Do.pipe(
+      Effect.bind('ownerId', () => createUser('920000000000000081', 'rem-owner-81')),
+      Effect.bind('team', ({ ownerId }) =>
+        createTeam('920810000000000000' as Discord.Snowflake, ownerId),
+      ),
+      Effect.bind('fee', ({ team }) => createFee(team.id, { amountMinor: 1000 })),
+      Effect.bind('member', ({ team, ownerId }) => addMember(team.id, ownerId)),
+      Effect.bind('now', () => Effect.sync(() => new Date())),
+      Effect.tap(({ team, now }) => upsertTeamSettings(team.id, toHHMM(now))),
+      Effect.bind('assignment', ({ fee, member, now }) =>
+        createAssignment(fee.id, (member as any).id, now),
+      ),
+      // 400 was due 30 days ago and is paid; 600 is due today.
+      Effect.tap(({ assignment, now }) =>
+        FeeAssignmentsRepository.asEffect().pipe(
+          Effect.andThen((repo) =>
+            repo.replaceInstallments(assignment.id, [
+              { amountMinor: 400, dueAt: DateTime.fromDateUnsafe(daysFrom(now, -30)) },
+              { amountMinor: 600, dueAt: DateTime.fromDateUnsafe(now) },
+            ]),
+          ),
+        ),
+      ),
+      // 'due_today' already went out for the first installment, 30 days ago.
+      Effect.tap(({ assignment }) =>
+        SqlClient.SqlClient.asEffect().pipe(
+          Effect.andThen((sql) =>
+            sql`UPDATE fee_assignments SET paid_minor = 400 WHERE id = ${assignment.id}`.pipe(
+              Effect.andThen(
+                () => sql`
+                  INSERT INTO payment_reminders_sent (assignment_id, kind, sent_at)
+                  VALUES (${assignment.id}, 'due_today', now() - INTERVAL '30 days')
+                `,
+              ),
+            ),
+          ),
+        ),
+      ),
+      Effect.bind('candidates', ({ now }) =>
+        FeeAssignmentsRepository.asEffect().pipe(
+          Effect.andThen((repo) => repo.findReminderCandidates(now)),
+        ),
+      ),
+      Effect.tap(({ candidates, assignment }) =>
+        Effect.sync(() => {
+          const match = candidates.find((c) => c.assignment_id === assignment.id);
+          expect(match?.kind).toBe('due_today' satisfies PaymentReminder.PaymentReminderKind);
         }),
       ),
       Effect.provide(TestLayer),

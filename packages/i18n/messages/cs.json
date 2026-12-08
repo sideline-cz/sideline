@@ -3509,5 +3509,16 @@
   "membershipPlan_plan_currencyHasPayments": "Někteří dotčení členové už mají tento měsíc nebo sezónu platby v jiné měně. Než změníte měnu typu členství, výchozí typ nebo ho archivujete, vyrovnejte nebo zrušte tyto platby.",
   "fee_management_filterUnpaid": "Nezaplacené",
   "fee_management_searchPlaceholder": "Hledat poplatky…",
-  "waive_dialog_description": "Už přijaté platby zůstanou započítané jako zaplacené. Promine se jen nezaplacený zbytek."
+  "waive_dialog_description": "Už přijaté platby zůstanou započítané jako zaplacené. Promine se jen nezaplacený zbytek.",
+  "assignments_tab_actionSplit": "Rozdělit",
+  "split_dialog_title": "Rozdělit na splátky",
+  "split_dialog_description": "Každá splátka má vlastní splatnost. Dohromady musí dát {total}. Platby pokrývají splátky podle data splatnosti.",
+  "split_dialog_amount": "Částka splátky {n}",
+  "split_dialog_dueDate": "Splatnost splátky {n}",
+  "split_dialog_removeRow": "Odebrat splátku {n}",
+  "split_dialog_addRow": "Přidat splátku",
+  "split_dialog_sumMismatch": "Splátky musí dohromady dát {total}.",
+  "split_dialog_removeSplit": "Zrušit rozdělení",
+  "split_dialog_cancel": "Zrušit",
+  "split_dialog_submit": "Uložit"
 }

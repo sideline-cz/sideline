@@ -14,7 +14,9 @@ const make = Effect.gen(function* () {
     execute: (input) => sql`
       INSERT INTO payment_reminders_sent (assignment_id, kind)
       VALUES (${input.assignment_id}, ${input.kind})
-      ON CONFLICT DO NOTHING
+      -- Re-sending a rung for a later installment due date refreshes the time, so the
+      -- candidate query sees it as sent for that new date.
+      ON CONFLICT (assignment_id, kind) DO UPDATE SET sent_at = now()
     `,
   });
 
