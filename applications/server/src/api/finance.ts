@@ -1,7 +1,7 @@
-import { Auth, Fee, FinanceApi } from '@sideline/domain';
+import { Auth, Fee, type FeeAssignment, FinanceApi, type Team } from '@sideline/domain';
 import { LogicError } from '@sideline/effect-lib';
 import * as m from '@sideline/i18n/messages';
-import { Array, DateTime, Effect, Option, Schema } from 'effect';
+import { Array, DateTime, Effect, Option, Schema, type ServiceMap } from 'effect';
 import { HttpApiBuilder } from 'effect/unstable/httpapi';
 import { SqlClient } from 'effect/unstable/sql';
 import { Api } from '~/api/api.js';
@@ -165,6 +165,41 @@ const toMemberCreditDepositView = (
     voidedAt: row.voided_at,
     voidReason: row.void_reason,
   });
+
+// ---------------------------------------------------------------------------
+// Installments
+// ---------------------------------------------------------------------------
+
+/** Empty clears the split. Otherwise 2+ positive parts that sum to the assignment amount. */
+export const isValidSplit = (
+  installments: ReadonlyArray<{ amountMinor: number }>,
+  amountMinor: number,
+) =>
+  installments.length === 0 ||
+  (installments.length >= 2 &&
+    installments.every((i) => i.amountMinor > 0) &&
+    installments.reduce((sum, i) => sum + i.amountMinor, 0) === amountMinor);
+
+/** The fee must belong to the team and the assignment to the fee; any mismatch is a 404. */
+const loadAssignmentOfTeam = (
+  fees: ServiceMap.Service.Shape<typeof FeesRepository>,
+  assignments: ServiceMap.Service.Shape<typeof FeeAssignmentsRepository>,
+  teamId: Team.TeamId,
+  feeId: Fee.FeeId,
+  assignmentId: FeeAssignment.FeeAssignmentId,
+) =>
+  Effect.all({
+    fee: fees.findById(feeId),
+    assignment: assignments.findById(assignmentId),
+  }).pipe(
+    Effect.flatMap(({ fee, assignment }) =>
+      Option.isSome(fee) && fee.value.team_id === teamId
+        ? Option.isSome(assignment) && assignment.value.fee_id === feeId
+          ? Effect.succeed({ fee: fee.value, assignment: assignment.value })
+          : Effect.fail(assignmentNotFound)
+        : Effect.fail(feeNotFound),
+    ),
+  );
 
 // ---------------------------------------------------------------------------
 // Handler
@@ -657,6 +692,54 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
               'NoSuchElementError',
               LogicError.withMessage(() => 'Assignment update returned no row'),
             ),
+          ),
+        )
+        // ------------------------------------------------------------------
+        // listInstallments / setInstallments
+        // ------------------------------------------------------------------
+        .handle('listInstallments', ({ params: { teamId, feeId, assignmentId } }) =>
+          Effect.Do.pipe(
+            Effect.bind('membership', () => requireReadAccess(members, teamId, forbidden)),
+            Effect.tap(({ membership }) =>
+              requirePermission(membership, 'finance:view', forbidden),
+            ),
+            Effect.tap(() => loadAssignmentOfTeam(fees, assignments, teamId, feeId, assignmentId)),
+            Effect.flatMap(() => assignments.listInstallments(assignmentId)),
+            Effect.map(Array.map((row) => ({ amountMinor: row.amount_minor, dueAt: row.due_at }))),
+          ),
+        )
+        .handle('setInstallments', ({ params: { teamId, feeId, assignmentId }, payload }) =>
+          Effect.Do.pipe(
+            Effect.bind('currentUser', () => Auth.CurrentUserContext.asEffect()),
+            Effect.bind('membership', ({ currentUser }) =>
+              requireMembership(members, teamId, currentUser.id, forbidden),
+            ),
+            Effect.tap(({ membership }) =>
+              requirePermission(membership, 'finance:manage_fees', forbidden),
+            ),
+            Effect.bind('loaded', () =>
+              loadAssignmentOfTeam(fees, assignments, teamId, feeId, assignmentId),
+            ),
+            Effect.tap(({ loaded }) =>
+              Option.isSome(loaded.fee.archived_at) ? Effect.fail(feeArchived) : Effect.void,
+            ),
+            Effect.tap(({ loaded }) =>
+              isValidSplit(payload.installments, loaded.assignment.amount_minor)
+                ? Effect.void
+                : Effect.fail(invalidAmount),
+            ),
+            Effect.tap(() => assignments.replaceInstallments(assignmentId, payload.installments)),
+            Effect.bind('updatedView', ({ loaded }) =>
+              assignments.findByFeeAndMember(feeId, loaded.assignment.team_member_id).pipe(
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () => Effect.fail(assignmentNotFound),
+                    onSome: Effect.succeed,
+                  }),
+                ),
+              ),
+            ),
+            Effect.map(({ updatedView }) => toAssignmentView(updatedView)),
           ),
         )
         // ------------------------------------------------------------------

@@ -21,7 +21,7 @@
 
 import { describe, expect, it } from '@effect/vitest';
 import type { Discord, Fee, Team, User } from '@sideline/domain';
-import { Effect, Layer, Option } from 'effect';
+import { DateTime, Effect, Layer, Option } from 'effect';
 import { SqlClient } from 'effect/unstable/sql';
 import { beforeEach } from 'vitest';
 import { FeeAssignmentsRepository } from '~/repositories/FeeAssignmentsRepository.js';
@@ -504,6 +504,90 @@ describe('FinanceOverviewRepository — partialCount', () => {
         }),
       ),
       Effect.provide(TestLayer),
+    ),
+  );
+});
+
+describe('fee_assignment_status_v — installments', () => {
+  const days = (n: number) => DateTime.makeUnsafe(Date.now() + n * 86_400_000);
+
+  const viewAfter = (paidMinor: number, split: ReadonlyArray<[number, number]>) =>
+    Effect.Do.pipe(
+      Effect.bind('user', () => createUser('930000000000000090', 'installments-1')),
+      Effect.bind('team', ({ user }) =>
+        createTeam('939000000000000000' as Discord.Snowflake, user.id),
+      ),
+      Effect.bind('member', ({ team, user }) => addMember(team.id, user.id)),
+      Effect.bind('fee', ({ team }) => createFee(team.id, 1000, 'CZK')),
+      Effect.bind('a', ({ fee, member }) => assignFee(fee.id, (member as any).id)),
+      Effect.tap(({ a }) =>
+        FeeAssignmentsRepository.asEffect().pipe(
+          Effect.andThen((repo) =>
+            repo.replaceInstallments(
+              (a as any)[0].id,
+              split.map(([amountMinor, inDays]) => ({ amountMinor, dueAt: days(inDays) })),
+            ),
+          ),
+        ),
+      ),
+      Effect.tap(({ a }) => setPaid((a as any)[0].id, paidMinor)),
+      Effect.flatMap(({ fee, member }) =>
+        FeeAssignmentsRepository.asEffect().pipe(
+          Effect.andThen((repo) => repo.findByFeeAndMember(fee.id, (member as any).id)),
+        ),
+      ),
+      Effect.map(Option.getOrThrow),
+      Effect.provide(TestLayer),
+    );
+
+  const dueInDays = (v: { effective_due_at: Option.Option<DateTime.Utc> }) =>
+    Math.round((Option.getOrThrow(v.effective_due_at).epochMilliseconds - Date.now()) / 86_400_000);
+
+  it.effect(
+    'nothing paid, first installment past due → overdue, due date = first installment',
+    () =>
+      viewAfter(0, [
+        [400, -10],
+        [600, 20],
+      ]).pipe(
+        Effect.tap((v) =>
+          Effect.sync(() => {
+            expect(v.computed_status).toBe('overdue');
+            expect(dueInDays(v)).toBe(-10);
+          }),
+        ),
+      ),
+  );
+
+  it.effect('first installment covered → partial, due date moves to the next one', () =>
+    viewAfter(400, [
+      [400, -10],
+      [600, 20],
+    ]).pipe(
+      Effect.tap((v) =>
+        Effect.sync(() => {
+          expect(v.computed_status).toBe('partial');
+          expect(dueInDays(v)).toBe(20);
+        }),
+      ),
+    ),
+  );
+
+  it.effect('first covered, second also past due → overdue even though part is paid', () =>
+    viewAfter(400, [
+      [400, -30],
+      [600, -5],
+    ]).pipe(Effect.tap((v) => Effect.sync(() => expect(v.computed_status).toBe('overdue')))),
+  );
+
+  it.effect('removing the split restores the plain assignment (no due date → pending)', () =>
+    viewAfter(0, []).pipe(
+      Effect.tap((v) =>
+        Effect.sync(() => {
+          expect(v.computed_status).toBe('pending');
+          expect(Option.isNone(v.effective_due_at)).toBe(true);
+        }),
+      ),
     ),
   );
 });

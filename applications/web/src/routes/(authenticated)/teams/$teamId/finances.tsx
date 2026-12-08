@@ -16,6 +16,10 @@ import { AssignmentsTab } from '~/components/organisms/AssignmentsTab.js';
 import { RecordPaymentDialog } from '~/components/organisms/RecordPaymentDialog.js';
 import type { SettleAssignmentCandidate } from '~/components/organisms/SettleMemberDialog.js';
 import { SettleMemberDialog } from '~/components/organisms/SettleMemberDialog.js';
+import {
+  SplitAssignmentDialog,
+  type SplitInstallment,
+} from '~/components/organisms/SplitAssignmentDialog.js';
 import { WaiveAssignmentDialog } from '~/components/organisms/WaiveAssignmentDialog.js';
 import type { MemberOverviewRow } from '~/components/pages/FinancesOverviewPage.js';
 import { FinancesOverviewPage } from '~/components/pages/FinancesOverviewPage.js';
@@ -199,6 +203,10 @@ function FinancesRoute() {
   );
   const [waiveAssignment, setWaiveAssignment] = React.useState<FeeAssignmentView | null>(null);
   const [unwaiveAssignment, setUnwaiveAssignment] = React.useState<FeeAssignmentView | null>(null);
+  const [splitTarget, setSplitTarget] = React.useState<{
+    assignment: FeeAssignmentView;
+    initial: ReadonlyArray<SplitInstallment>;
+  } | null>(null);
   const [settleRow, setSettleRow] = React.useState<MemberOverviewRow | null>(null);
   const [settling, setSettling] = React.useState(false);
 
@@ -362,6 +370,45 @@ function FinancesRoute() {
     }
   };
 
+  // Loads the current split first, so the dialog opens on what is saved, not on a guess.
+  const handleSplitOpen = async (assignment: FeeAssignmentView) => {
+    const { feeId, assignmentId } = decodeAssignmentIds(assignment);
+    const result = await ApiClient.asEffect().pipe(
+      Effect.flatMap((api) =>
+        api.finance.listInstallments({
+          params: { teamId: teamIdBranded, feeId, assignmentId },
+        }),
+      ),
+      Effect.mapError(() => ClientError.make('Failed to load installments')),
+      run(),
+    );
+    if (Option.isSome(result)) setSplitTarget({ assignment, initial: result.value });
+  };
+
+  const handleSplitSubmit = async (installments: ReadonlyArray<SplitInstallment>) => {
+    if (!splitTarget) return;
+    const { feeId, assignmentId } = decodeAssignmentIds(splitTarget.assignment);
+    const result = await ApiClient.asEffect().pipe(
+      Effect.flatMap((api) =>
+        api.finance.setInstallments({
+          params: { teamId: teamIdBranded, feeId, assignmentId },
+          payload: {
+            installments: installments.map((i) => ({
+              amountMinor: Schema.decodeSync(Fee.AmountMinor)(i.amountMinor),
+              dueAt: i.dueAt,
+            })),
+          },
+        }),
+      ),
+      Effect.mapError(() => ClientError.make('Failed to save installments')),
+      run({ success: installments.length === 0 ? 'Split removed' : 'Installments saved' }),
+    );
+    if (Option.isSome(result)) {
+      setSplitTarget(null);
+      router.invalidate();
+    }
+  };
+
   // Build unique member list from assignments for filter dropdowns
   const membersMap = new Map<string, string | null>();
   for (const a of assignments) {
@@ -389,6 +436,7 @@ function FinancesRoute() {
       onLogPayment={(a) => setLogPaymentAssignment(a)}
       onWaive={(a) => setWaiveAssignment(a)}
       onUnwaive={(a) => setUnwaiveAssignment(a)}
+      onSplit={handleSplitOpen}
     />
   );
 
@@ -453,6 +501,17 @@ function FinancesRoute() {
           feeName={waiveAssignment.feeName}
           onSubmit={handleWaiveSubmit}
           onCancel={() => setWaiveAssignment(null)}
+        />
+      )}
+      {splitTarget !== null && (
+        <SplitAssignmentDialog
+          memberName={Option.getOrUndefined(splitTarget.assignment.memberName)}
+          feeName={splitTarget.assignment.feeName}
+          dueMinor={splitTarget.assignment.dueMinor}
+          currency={splitTarget.assignment.currency}
+          initial={splitTarget.initial}
+          onSubmit={handleSplitSubmit}
+          onCancel={() => setSplitTarget(null)}
         />
       )}
       {/* Un-waive confirmation dialog */}

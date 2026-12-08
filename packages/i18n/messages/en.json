@@ -3509,5 +3509,16 @@
   "membershipPlan_plan_currencyHasPayments": "Some members this affects already have payments this month or season in a different currency. Settle or clear those payments before changing the plan's currency, the default plan, or archiving it.",
   "fee_management_filterUnpaid": "Unpaid",
   "fee_management_searchPlaceholder": "Search fees…",
-  "waive_dialog_description": "Payments already received stay counted as paid. Only the unpaid rest is waived."
+  "waive_dialog_description": "Payments already received stay counted as paid. Only the unpaid rest is waived.",
+  "assignments_tab_actionSplit": "Split",
+  "split_dialog_title": "Split into installments",
+  "split_dialog_description": "Each installment has its own due date. Together they must add up to {total}. Payments cover the installments in date order.",
+  "split_dialog_amount": "Installment {n} amount",
+  "split_dialog_dueDate": "Installment {n} due date",
+  "split_dialog_removeRow": "Remove installment {n}",
+  "split_dialog_addRow": "Add installment",
+  "split_dialog_sumMismatch": "Installments must add up to {total}.",
+  "split_dialog_removeSplit": "Remove split",
+  "split_dialog_cancel": "Cancel",
+  "split_dialog_submit": "Save"
 }

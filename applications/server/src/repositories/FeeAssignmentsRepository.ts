@@ -470,6 +470,24 @@ const make = Effect.gen(function* () {
           SELECT 1 FROM payment_reminders_sent prs
           WHERE prs.assignment_id = c.assignment_id
             AND prs.kind = c.kind
+            -- A dated rung counts as sent only for the CURRENT due date. With installments the
+            -- due date moves forward, and the same rung must fire again for the next one. A rung
+            -- is sent on (due date + its day offset), so a row older than that minus a day of
+            -- timezone slack belongs to an earlier due date. 'assigned' is one-shot.
+            AND (
+              c.kind = 'assigned'
+              OR c.effective_due_at IS NULL
+              OR prs.sent_at >= c.effective_due_at + (
+                   CASE c.kind
+                     WHEN 'due_in_3d'   THEN -4
+                     WHEN 'due_today'   THEN -1
+                     WHEN 'overdue_3d'  THEN 2
+                     WHEN 'overdue_10d' THEN 9
+                     WHEN 'overdue_21d' THEN 20
+                     ELSE -100000
+                   END
+                 ) * INTERVAL '1 day'
+            )
         )
         AND NOT EXISTS (
           SELECT 1 FROM payment_reminder_sync_events prse
@@ -514,7 +532,53 @@ const make = Effect.gen(function* () {
   const findUnpaidAssignmentsForUser = (userId: User.UserId) =>
     _findUnpaidAssignmentsForUser(userId).pipe(catchSqlErrors);
 
+  const InstallmentRow = Schema.Struct({
+    amount_minor: Fee.AmountMinor,
+    due_at: Schemas.DateTimeFromDate,
+  });
+
+  const listInstallments = (assignmentId: FeeAssignment.FeeAssignmentId) =>
+    SqlSchema.findAll({
+      Request: FeeAssignment.FeeAssignmentId,
+      Result: InstallmentRow,
+      execute: (id) => sql`
+        SELECT amount_minor, due_at
+          FROM fee_assignment_installments
+         WHERE fee_assignment_id = ${id}
+         ORDER BY due_at, id
+      `,
+    })(assignmentId).pipe(catchSqlErrors);
+
+  /** Replaces the whole split. An empty list removes it. The caller validates the sum. */
+  const replaceInstallments = (
+    assignmentId: FeeAssignment.FeeAssignmentId,
+    installments: ReadonlyArray<{ amountMinor: number; dueAt: DateTime.Utc }>,
+  ) =>
+    sql
+      .withTransaction(
+        // Row lock first: two concurrent saves would otherwise both delete, then both insert.
+        sql`SELECT 1 FROM fee_assignments WHERE id = ${assignmentId} FOR UPDATE`.pipe(
+          Effect.andThen(
+            () =>
+              sql`DELETE FROM fee_assignment_installments WHERE fee_assignment_id = ${assignmentId}`,
+          ),
+          Effect.andThen(() =>
+            Effect.forEach(
+              installments,
+              (i) => sql`
+                INSERT INTO fee_assignment_installments (fee_assignment_id, amount_minor, due_at)
+                VALUES (${assignmentId}, ${i.amountMinor}, ${new Date(i.dueAt.epochMilliseconds)})
+              `,
+              { discard: true },
+            ),
+          ),
+        ),
+      )
+      .pipe(catchSqlErrors);
+
   return {
+    listInstallments,
+    replaceInstallments,
     findById,
     findByFee,
     findByTeamMember,

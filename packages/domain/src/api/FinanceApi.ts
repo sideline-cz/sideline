@@ -170,6 +170,18 @@ export const UpdateAssignmentRequest = Schema.Struct({
 });
 export type UpdateAssignmentRequest = Schema.Schema.Type<typeof UpdateAssignmentRequest>;
 
+export const Installment = Schema.Struct({
+  amountMinor: AmountMinor,
+  dueAt: Schemas.DateTimeFromIsoString,
+});
+export type Installment = Schema.Schema.Type<typeof Installment>;
+
+/** An empty list removes the split. Otherwise 2+ installments that sum to the assignment amount. */
+export const SetInstallmentsRequest = Schema.Struct({
+  installments: Schema.Array(Installment),
+});
+export type SetInstallmentsRequest = Schema.Schema.Type<typeof SetInstallmentsRequest>;
+
 export const RecordPaymentRequest = Schema.Struct({
   amountMinor: AmountMinor,
   method: ManualPaymentMethod,
@@ -456,6 +468,39 @@ export class FinanceApiGroup extends HttpApiGroup.make('finance')
           GeneratedFeeImmutable.pipe(HttpApiSchema.status(409)),
         ],
         payload: UpdateAssignmentRequest,
+        params: { teamId: TeamId, feeId: FeeId, assignmentId: FeeAssignmentId },
+      },
+    ).middleware(AuthMiddleware),
+  )
+  .add(
+    HttpApiEndpoint.get(
+      'listInstallments',
+      '/teams/:teamId/fees/:feeId/assignments/:assignmentId/installments',
+      {
+        success: Schema.Array(Installment),
+        error: [
+          FinanceForbidden.pipe(HttpApiSchema.status(403)),
+          FeeNotFound.pipe(HttpApiSchema.status(404)),
+          AssignmentNotFound.pipe(HttpApiSchema.status(404)),
+        ],
+        params: { teamId: TeamId, feeId: FeeId, assignmentId: FeeAssignmentId },
+      },
+    ).middleware(AuthMiddleware),
+  )
+  .add(
+    HttpApiEndpoint.put(
+      'setInstallments',
+      '/teams/:teamId/fees/:feeId/assignments/:assignmentId/installments',
+      {
+        success: FeeAssignmentView,
+        error: [
+          FinanceForbidden.pipe(HttpApiSchema.status(403)),
+          FeeNotFound.pipe(HttpApiSchema.status(404)),
+          AssignmentNotFound.pipe(HttpApiSchema.status(404)),
+          FeeArchived.pipe(HttpApiSchema.status(409)),
+          InvalidAmount.pipe(HttpApiSchema.status(400)),
+        ],
+        payload: SetInstallmentsRequest,
         params: { teamId: TeamId, feeId: FeeId, assignmentId: FeeAssignmentId },
       },
     ).middleware(AuthMiddleware),
