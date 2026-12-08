@@ -13,6 +13,7 @@ import {
 import { createFileRoute, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { Effect, Option, Schema } from 'effect';
 import React from 'react';
+import { MyPaymentsPage } from '~/components/pages/MyPaymentsPage';
 import type { PlayerEditValues } from '~/components/pages/PlayerDetailPage';
 import { PlayerDetailPage } from '~/components/pages/PlayerDetailPage';
 import { isUnknownSeason, toSeasonSearch, validateSeasonSearch } from '~/lib/activitySeason.js';
@@ -76,6 +77,10 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/members/$me
                 ? api.group.listGroups({ params: { teamId } })
                 : Effect.succeed([]),
               memberGroups: api.group.listMemberGroups({ params: { teamId, memberId } }),
+              // 403 for everyone but the member, a treasurer or a coach: no finance card then.
+              financeStatus: api.finance
+                .memberStatus({ params: { teamId, memberId } })
+                .pipe(Effect.catch(() => Effect.succeed(null))),
             }).pipe(
               // listLogs succeeds for every member:view holder, so it cannot tell "own profile"
               Effect.map((data) => ({
@@ -114,6 +119,7 @@ function MemberDetailRoute() {
     groups,
     memberGroups,
     isOwnProfile,
+    financeStatus,
   } = Route.useLoaderData();
   const { season } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -455,6 +461,11 @@ function MemberDetailRoute() {
   return (
     <PlayerDetailPage
       teamId={teamIdRaw}
+      finance={
+        financeStatus === null ? undefined : (
+          <MyPaymentsPage teamId={teamIdRaw} myStatus={financeStatus} readOnly />
+        )
+      }
       player={player}
       canEdit={canEdit}
       canManageRoles={canManageRoles}

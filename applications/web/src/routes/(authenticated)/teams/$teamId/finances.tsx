@@ -98,6 +98,13 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/finances')(
       context.run,
     );
 
+    // Optional: the chart is left out when this fails.
+    const seasonSummaries = await ApiClient.asEffect().pipe(
+      Effect.flatMap((api) => api.finance.seasonSummary({ params: { teamId } })),
+      Effect.catch(() => Effect.succeed<ReadonlyArray<FinanceApi.SeasonFinanceSummary>>([])),
+      context.run,
+    );
+
     // Fetch assignments for all active (non-archived) fees
     const feeIds = fees.filter((f) => Option.isNone(f.archivedAt)).map((f) => f.feeId);
 
@@ -130,14 +137,30 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/finances')(
       creditMinor: r.creditMinor,
     }));
 
-    return { rows, fees, assignments, canManageFees, canRecordPayments, teamId, balanceSummaries };
+    return {
+      rows,
+      fees,
+      assignments,
+      canManageFees,
+      canRecordPayments,
+      teamId,
+      balanceSummaries,
+      seasonSummaries,
+    };
   },
 });
 
 function FinancesRoute() {
   const { teamId } = Route.useParams();
-  const { rows, fees, assignments, canManageFees, canRecordPayments, balanceSummaries } =
-    Route.useLoaderData();
+  const {
+    rows,
+    fees,
+    assignments,
+    canManageFees,
+    canRecordPayments,
+    balanceSummaries,
+    seasonSummaries,
+  } = Route.useLoaderData();
   const { user } = Route.useRouteContext();
   const router = useRouter();
   const run = useRun();
@@ -449,6 +472,7 @@ function FinancesRoute() {
         assignmentsTabContent={assignmentsTabContent}
         createFeeHref={`/teams/${teamId}/finances/fees`}
         balanceSummaries={activeSummaries}
+        seasonSummaries={seasonSummaries}
         balanceWindow={requestedWindow}
         balanceWindowApplied={appliedWindow}
         balanceWindowStartLabel={

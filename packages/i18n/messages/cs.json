@@ -3520,5 +3520,17 @@
   "split_dialog_sumMismatch": "Splátky musí dohromady dát {total}.",
   "split_dialog_removeSplit": "Zrušit rozdělení",
   "split_dialog_cancel": "Zrušit",
-  "split_dialog_submit": "Uložit"
+  "split_dialog_submit": "Uložit",
+  "assign_fee_dialog_alreadyAssigned": "Již přiřazeno ({count})",
+  "assign_fee_dialog_unassign": "Odebrat",
+  "assign_fee_dialog_unassigned": "Člen odebrán",
+  "assign_fee_dialog_unassignFailed": "Člena se nepodařilo odebrat",
+  "assign_fee_dialog_unassignHasPayments": "Člen už má k tomuto poplatku platby. Místo toho odpusťte zbytek.",
+  "assign_fee_dialog_loadFailed": "Přiřazené členy se nepodařilo načíst",
+  "member_finance_title": "Finance",
+  "finance_seasonChart_title": "Sezóny ({currency})",
+  "finance_seasonChart_paid": "Zaplaceno",
+  "finance_seasonChart_outstanding": "Nezaplaceno",
+  "finance_seasonChart_waived": "Odpuštěno",
+  "finance_seasonChart_expenses": "Výdaje"
 }

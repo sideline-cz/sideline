@@ -7,6 +7,10 @@ import {
   listScrollClass,
 } from '~/components/molecules/ListToolbar.js';
 import { PaymentStatusBadge } from '~/components/molecules/PaymentStatusBadge.js';
+import {
+  SeasonFinanceChart,
+  type SeasonFinanceRow,
+} from '~/components/molecules/SeasonFinanceChart.js';
 import { BalanceDashboard } from '~/components/organisms/BalanceDashboard.js';
 import { MemberCreditPopover } from '~/components/organisms/MemberCreditPopover.js';
 import { Button } from '~/components/ui/button.js';
@@ -61,6 +65,8 @@ interface FinancesOverviewPageProps {
    * Balance summaries for the Overview tab. When provided, the Overview tab is shown.
    */
   balanceSummaries?: ReadonlyArray<ExpenseApi.BalanceSummary>;
+  /** Per-season totals for the chart on the Overview tab. */
+  seasonSummaries?: ReadonlyArray<SeasonFinanceRow>;
   /**
    * The window the user SELECTED. Drives the control's pressed state only — it must not wait on
    * the refetch, or clicking a window does nothing visible until the response lands.
@@ -400,6 +406,7 @@ export function FinancesOverviewPage({
   assignmentsTabContent,
   createFeeHref,
   balanceSummaries,
+  seasonSummaries = [],
   balanceWindow,
   balanceWindowApplied,
   balanceWindowStartLabel,
@@ -546,6 +553,7 @@ export function FinancesOverviewPage({
             window={balanceWindowApplied}
             windowStartLabel={balanceWindowStartLabel}
           />
+          <SeasonFinanceChart rows={seasonSummaries} />
         </div>
       ) : activeTab === 'by-member' ? (
         <ByMemberContent

@@ -3520,5 +3520,17 @@
   "split_dialog_sumMismatch": "Installments must add up to {total}.",
   "split_dialog_removeSplit": "Remove split",
   "split_dialog_cancel": "Cancel",
-  "split_dialog_submit": "Save"
+  "split_dialog_submit": "Save",
+  "assign_fee_dialog_alreadyAssigned": "Already assigned ({count})",
+  "assign_fee_dialog_unassign": "Unassign",
+  "assign_fee_dialog_unassigned": "Member unassigned",
+  "assign_fee_dialog_unassignFailed": "Failed to unassign member",
+  "assign_fee_dialog_unassignHasPayments": "This member has payments on this fee. Waive the rest instead.",
+  "assign_fee_dialog_loadFailed": "Failed to load assigned members",
+  "member_finance_title": "Finances",
+  "finance_seasonChart_title": "Seasons ({currency})",
+  "finance_seasonChart_paid": "Paid",
+  "finance_seasonChart_outstanding": "Outstanding",
+  "finance_seasonChart_waived": "Waived",
+  "finance_seasonChart_expenses": "Expenses"
 }

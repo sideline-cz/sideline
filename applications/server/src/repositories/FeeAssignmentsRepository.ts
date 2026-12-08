@@ -576,7 +576,23 @@ const make = Effect.gen(function* () {
       )
       .pipe(catchSqlErrors);
 
+  /**
+   * Deletes the assignment unless a payment (voided ones too: payments.fee_assignment_id is
+   * ON DELETE RESTRICT) points at it. Returns whether a row was deleted.
+   */
+  const deleteIfNoPayments = (assignmentId: FeeAssignment.FeeAssignmentId) =>
+    sql<{ id: string }>`
+      DELETE FROM fee_assignments fa
+       WHERE fa.id = ${assignmentId}
+         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.fee_assignment_id = fa.id)
+      RETURNING fa.id
+    `.pipe(
+      Effect.map((rows) => rows.length > 0),
+      catchSqlErrors,
+    );
+
   return {
+    deleteIfNoPayments,
     listInstallments,
     replaceInstallments,
     findById,

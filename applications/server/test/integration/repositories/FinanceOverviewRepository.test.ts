@@ -591,3 +591,104 @@ describe('fee_assignment_status_v — installments', () => {
     ),
   );
 });
+
+describe('FinanceOverviewRepository — seasonSummary', () => {
+  it.effect('buckets fees by due date and expenses by spent date into seasons', () =>
+    Effect.Do.pipe(
+      Effect.bind('user', () => createUser('930000000000000091', 'season-user')),
+      Effect.bind('team', ({ user }) =>
+        createTeam('939100000000000000' as Discord.Snowflake, user.id),
+      ),
+      Effect.bind('member', ({ team, user }) => addMember(team.id, user.id)),
+      Effect.bind('sql', () => SqlClient.SqlClient.asEffect()),
+      Effect.tap(
+        ({ sql, team }) => sql`
+          INSERT INTO seasons (team_id, starts_at)
+          VALUES (${team.id}, '2025-08-01T00:00:00Z'), (${team.id}, '2026-08-01T00:00:00Z')
+        `,
+      ),
+      // 2025 season: 5000 due, 2000 paid. 2026 season: 1000 waived, plus a 700 expense.
+      // A fee due before the first season is left out.
+      Effect.bind('first', ({ team }) => createFee(team.id, 5000, 'CZK')),
+      Effect.bind('second', ({ team }) => createFee(team.id, 1000, 'CZK')),
+      Effect.bind('old', ({ team }) => createFee(team.id, 9999, 'CZK')),
+      Effect.tap(({ sql, first, second, old }) =>
+        Effect.all([
+          sql`UPDATE fees SET due_at = '2025-10-01T12:00:00Z' WHERE id = ${first.id}`,
+          sql`UPDATE fees SET due_at = '2026-09-01T12:00:00Z' WHERE id = ${second.id}`,
+          sql`UPDATE fees SET due_at = '2020-01-01T12:00:00Z' WHERE id = ${old.id}`,
+        ]),
+      ),
+      Effect.bind('a1', ({ first, member }) => assignFee(first.id, (member as any).id)),
+      Effect.bind('a2', ({ second, member }) => assignFee(second.id, (member as any).id)),
+      Effect.tap(({ old, member }) => assignFee(old.id, (member as any).id)),
+      Effect.tap(({ a1 }) => setPaid((a1 as any)[0].id, 2000)),
+      Effect.tap(
+        ({ sql, a2 }) =>
+          sql`UPDATE fee_assignments SET stored_status = 'waived' WHERE id = ${(a2 as any)[0].id}`,
+      ),
+      Effect.tap(
+        ({ sql, team, user }) => sql`
+          INSERT INTO expenses (team_id, amount_minor, currency, spent_at, category, description,
+                                created_by_user_id, updated_by_user_id)
+          VALUES (${team.id}, 700, 'CZK', '2026-09-10T12:00:00Z', 'fields', 'Pitch',
+                  ${user.id}, ${user.id})
+        `,
+      ),
+      Effect.bind('rows', ({ team }) =>
+        FinanceOverviewRepository.asEffect().pipe(
+          Effect.andThen((repo) => repo.seasonSummary(team.id)),
+        ),
+      ),
+      Effect.tap(({ rows }) =>
+        Effect.sync(() => {
+          expect(
+            rows.map((r) => [
+              DateTime.formatIso(r.seasonStartsAt).slice(0, 10),
+              r.paidMinor,
+              r.outstandingMinor,
+              r.waivedMinor,
+              r.expensesMinor,
+            ]),
+          ).toEqual([
+            ['2025-08-01', 2000, 3000, 0, 0],
+            ['2026-08-01', 0, 0, 1000, 700],
+          ]);
+        }),
+      ),
+      Effect.provide(TestLayer),
+    ),
+  );
+});
+
+describe('FeeAssignmentsRepository — deleteIfNoPayments', () => {
+  it.effect('deletes an assignment without payments and keeps one with a payment', () =>
+    Effect.Do.pipe(
+      Effect.bind('user', () => createUser('930000000000000092', 'unassign-user')),
+      Effect.bind('team', ({ user }) =>
+        createTeam('939200000000000000' as Discord.Snowflake, user.id),
+      ),
+      Effect.bind('member', ({ team, user }) => addMember(team.id, user.id)),
+      Effect.bind('unpaidFee', ({ team }) => createFee(team.id, 1000, 'CZK')),
+      Effect.bind('paidFee', ({ team }) => createFee(team.id, 1000, 'CZK')),
+      Effect.bind('unpaid', ({ unpaidFee, member }) => assignFee(unpaidFee.id, (member as any).id)),
+      Effect.bind('paid', ({ paidFee, member }) => assignFee(paidFee.id, (member as any).id)),
+      Effect.bind('sql', () => SqlClient.SqlClient.asEffect()),
+      Effect.tap(
+        ({ sql, paid, member, user }) => sql`
+          INSERT INTO payments (fee_assignment_id, team_member_id, amount_minor, method, paid_at,
+                                recorded_by_user_id)
+          VALUES (${(paid as any)[0].id}, ${(member as any).id}, 500, 'cash', now(), ${user.id})
+        `,
+      ),
+      Effect.bind('repo', () => FeeAssignmentsRepository.asEffect()),
+      Effect.tap(({ repo, unpaid, paid }) =>
+        Effect.all([
+          repo.deleteIfNoPayments((unpaid as any)[0].id),
+          repo.deleteIfNoPayments((paid as any)[0].id),
+        ]).pipe(Effect.map((result) => expect(result).toEqual([true, false]))),
+      ),
+      Effect.provide(TestLayer),
+    ),
+  );
+});

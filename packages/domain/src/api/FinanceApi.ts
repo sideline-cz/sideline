@@ -61,6 +61,18 @@ export class PaymentView extends Schema.Class<PaymentView>('PaymentView')({
   voidReason: Schema.OptionFromNullOr(Schema.String),
 }) {}
 
+// One season and currency: money received, still open, waived, and spent.
+export class SeasonFinanceSummary extends Schema.Class<SeasonFinanceSummary>(
+  'SeasonFinanceSummary',
+)({
+  seasonStartsAt: Schemas.DateTimeFromIsoString,
+  currency: CurrencyCode,
+  paidMinor: Schema.Number,
+  outstandingMinor: Schema.Number,
+  waivedMinor: Schema.Number,
+  expensesMinor: Schema.Number,
+}) {}
+
 export class FinanceOverviewMemberRow extends Schema.Class<FinanceOverviewMemberRow>(
   'FinanceOverviewMemberRow',
 )({
@@ -269,6 +281,12 @@ export class AssignmentNotFound extends Schema.TaggedErrorClass<AssignmentNotFou
   {},
 ) {}
 
+// A payment (even a voided one) keeps its assignment; waive the rest instead.
+export class AssignmentHasPayments extends Schema.TaggedErrorClass<AssignmentHasPayments>()(
+  'AssignmentHasPayments',
+  {},
+) {}
+
 export class PaymentNotFound extends Schema.TaggedErrorClass<PaymentNotFound>()(
   'PaymentNotFound',
   {},
@@ -473,6 +491,21 @@ export class FinanceApiGroup extends HttpApiGroup.make('finance')
     ).middleware(AuthMiddleware),
   )
   .add(
+    HttpApiEndpoint.delete('unassignFee', '/teams/:teamId/fees/:feeId/assignments/:assignmentId', {
+      success: Schema.Void.pipe(HttpApiSchema.status(204)),
+      error: [
+        FinanceForbidden.pipe(HttpApiSchema.status(403)),
+        FeeNotFound.pipe(HttpApiSchema.status(404)),
+        AssignmentNotFound.pipe(HttpApiSchema.status(404)),
+        FeeArchived.pipe(HttpApiSchema.status(409)),
+        AssignmentHasPayments.pipe(HttpApiSchema.status(409)),
+        TrainingFeeImmutable.pipe(HttpApiSchema.status(409)),
+        GeneratedFeeImmutable.pipe(HttpApiSchema.status(409)),
+      ],
+      params: { teamId: TeamId, feeId: FeeId, assignmentId: FeeAssignmentId },
+    }).middleware(AuthMiddleware),
+  )
+  .add(
     HttpApiEndpoint.get(
       'listInstallments',
       '/teams/:teamId/fees/:feeId/assignments/:assignmentId/installments',
@@ -556,10 +589,24 @@ export class FinanceApiGroup extends HttpApiGroup.make('finance')
     }).middleware(AuthMiddleware),
   )
   .add(
+    HttpApiEndpoint.get('seasonSummary', '/teams/:teamId/finance/season-summary', {
+      success: Schema.Array(SeasonFinanceSummary),
+      error: FinanceForbidden.pipe(HttpApiSchema.status(403)),
+      params: { teamId: TeamId },
+    }).middleware(AuthMiddleware),
+  )
+  .add(
     HttpApiEndpoint.get('myStatus', '/teams/:teamId/finance/my-status', {
       success: Schema.Array(MyFinanceStatus),
       error: FinanceForbidden.pipe(HttpApiSchema.status(403)),
       params: { teamId: TeamId },
+    }).middleware(AuthMiddleware),
+  )
+  .add(
+    HttpApiEndpoint.get('memberStatus', '/teams/:teamId/members/:memberId/finance-status', {
+      success: Schema.Array(MyFinanceStatus),
+      error: FinanceForbidden.pipe(HttpApiSchema.status(403)),
+      params: { teamId: TeamId, memberId: TeamMemberId },
     }).middleware(AuthMiddleware),
   )
   .add(
