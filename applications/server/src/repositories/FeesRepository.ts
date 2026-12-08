@@ -50,6 +50,7 @@ export class FeeWithCountsRow extends Schema.Class<FeeWithCountsRow>('FeeWithCou
   updated_at: Schemas.DateTimeFromDate,
   archived_at: Schema.OptionFromNullOr(Schemas.DateTimeFromDate),
   assignment_count: Schema.Number,
+  // Settled = paid or waived: a waived assignment is done, so the fee's progress counts it.
   paid_count: Schema.Number,
   pending_count: Schema.Number,
   overdue_count: Schema.Number,
@@ -107,7 +108,7 @@ const make = Effect.gen(function* () {
     execute: (id) => sql`
       SELECT f.*,
         COUNT(v.assignment_id)::int AS assignment_count,
-        COUNT(v.assignment_id) FILTER (WHERE v.status = 'paid')::int AS paid_count,
+        COUNT(v.assignment_id) FILTER (WHERE v.status IN ('paid', 'waived'))::int AS paid_count,
         COUNT(v.assignment_id) FILTER (WHERE v.status IN ('pending', 'partial'))::int AS pending_count,
         COUNT(v.assignment_id) FILTER (WHERE v.status = 'overdue')::int AS overdue_count
       FROM fees f
@@ -123,7 +124,7 @@ const make = Effect.gen(function* () {
     execute: (teamId) => sql`
       SELECT f.*,
         COUNT(v.assignment_id)::int AS assignment_count,
-        COUNT(v.assignment_id) FILTER (WHERE v.status = 'paid')::int AS paid_count,
+        COUNT(v.assignment_id) FILTER (WHERE v.status IN ('paid', 'waived'))::int AS paid_count,
         COUNT(v.assignment_id) FILTER (WHERE v.status IN ('pending', 'partial'))::int AS pending_count,
         COUNT(v.assignment_id) FILTER (WHERE v.status = 'overdue')::int AS overdue_count
       FROM fees f
@@ -140,7 +141,7 @@ const make = Effect.gen(function* () {
     execute: (teamId) => sql`
       SELECT f.*,
         COUNT(v.assignment_id)::int AS assignment_count,
-        COUNT(v.assignment_id) FILTER (WHERE v.status = 'paid')::int AS paid_count,
+        COUNT(v.assignment_id) FILTER (WHERE v.status IN ('paid', 'waived'))::int AS paid_count,
         COUNT(v.assignment_id) FILTER (WHERE v.status IN ('pending', 'partial'))::int AS pending_count,
         COUNT(v.assignment_id) FILTER (WHERE v.status = 'overdue')::int AS overdue_count
       FROM fees f
