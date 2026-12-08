@@ -53,8 +53,10 @@ const make = Effect.gen(function* () {
         k.team_member_id AS "teamMemberId",
         COALESCE(u.name, u.discord_display_name, u.discord_nickname, u.username) AS "memberName",
         k.currency AS currency,
-        COALESCE(SUM(v.due_minor) FILTER (WHERE v.status != 'waived'), 0)::int AS "totalDueMinor",
-        COALESCE(SUM(v.paid_minor) FILTER (WHERE v.status != 'waived'), 0)::int AS "totalPaidMinor",
+        -- A waiver forgives only the unpaid rest: money already received stays counted, and the
+        -- waived row owes exactly what it was paid.
+        COALESCE(SUM(CASE WHEN v.status = 'waived' THEN v.paid_minor ELSE v.due_minor END), 0)::int AS "totalDueMinor",
+        COALESCE(SUM(v.paid_minor), 0)::int AS "totalPaidMinor",
         COUNT(v.assignment_id) FILTER (WHERE v.status = 'overdue')::int AS "overdueCount",
         COUNT(v.assignment_id) FILTER (WHERE v.status IN ('pending', 'partial'))::int AS "pendingCount",
         COUNT(v.assignment_id) FILTER (WHERE v.status = 'partial')::int AS "partialCount",

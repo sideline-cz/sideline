@@ -185,7 +185,7 @@ describe('FinanceOverviewRepository — overviewByTeam', () => {
     ),
   );
 
-  it.effect('waived assignment is excluded from totalDueMinor and totalPaidMinor', () =>
+  it.effect('waiving a part-paid assignment keeps the paid part and forgives only the rest', () =>
     Effect.Do.pipe(
       Effect.bind('user', () => createUser('930000000000000003', 'overview-user-3')),
       Effect.bind('team', ({ user }) =>
@@ -194,7 +194,7 @@ describe('FinanceOverviewRepository — overviewByTeam', () => {
       Effect.bind('member', ({ team, user }) => addMember(team.id, user.id)),
       Effect.bind('fee', ({ team }) => createFee(team.id, 5000, 'CZK')),
       Effect.bind('assignments', ({ fee, member }) => assignFee(fee.id, (member as any).id)),
-      // Waive the assignment
+      Effect.tap(({ assignments }) => setPaid((assignments as any)[0].id, 2000)),
       Effect.tap(({ assignments }) =>
         FeeAssignmentsRepository.asEffect().pipe(
           Effect.andThen((repo) =>
@@ -214,12 +214,9 @@ describe('FinanceOverviewRepository — overviewByTeam', () => {
       ),
       Effect.tap(({ overview, member }) =>
         Effect.sync(() => {
-          const memberRows = overview.filter((r) => r.teamMemberId === (member as any).id);
-          // Waived assignments should not contribute to totals
-          // Member may not appear at all, or if they do, totals should be 0
-          if (memberRows.length > 0) {
-            expect(memberRows[0]?.totalDueMinor ?? 0).toBe(0);
-          }
+          const row = overview.find((r) => r.teamMemberId === (member as any).id);
+          expect(row?.totalPaidMinor).toBe(2000);
+          expect(row?.totalDueMinor).toBe(2000);
         }),
       ),
       Effect.provide(TestLayer),

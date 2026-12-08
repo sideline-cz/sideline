@@ -211,4 +211,30 @@ describe('FeeManagementPage', () => {
       expect(screen.queryByText('Should Not Show')).toBeNull();
     });
   });
+
+  describe('unpaid / all filter', () => {
+    const SETTLED: FeeView = {
+      ...FEE_ANNUAL,
+      feeId: 'fee-settled',
+      name: 'Settled Fee',
+      paidCount: 10,
+    };
+    const UNASSIGNED: FeeView = {
+      ...FEE_ANNUAL,
+      feeId: 'fee-new',
+      name: 'New Fee',
+      assignmentCount: 0,
+      paidCount: 0,
+    };
+
+    it('hides fully settled fees by default and shows them under "All"', () => {
+      render(<FeeManagementPage fees={[FEE_ANNUAL, SETTLED, UNASSIGNED]} canManageFees={false} />);
+      expect(screen.getByText('Annual Fee')).not.toBeNull();
+      expect(screen.getByText('New Fee')).not.toBeNull();
+      expect(screen.queryByText('Settled Fee')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'list_filter_all' }));
+      expect(screen.getByText('Settled Fee')).not.toBeNull();
+    });
+  });
 });
