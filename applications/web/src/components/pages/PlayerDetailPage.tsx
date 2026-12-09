@@ -113,6 +113,8 @@ type ActivityTypeOption = {
 
 interface PlayerDetailPageProps {
   teamId: string;
+  /** Finance section; only passed for the member, a treasurer or a coach. */
+  finance?: React.ReactNode;
   player: Roster.RosterPlayer;
   canEdit: boolean;
   canManageRoles: boolean;
@@ -178,6 +180,7 @@ interface PlayerDetailPageProps {
 
 export function PlayerDetailPage({
   teamId,
+  finance,
   player,
   canEdit,
   canManageRoles,
@@ -609,6 +612,15 @@ export function PlayerDetailPage({
           </CardContent>
         </Card>
       </div>
+
+      {finance ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{tr('member_finance_title')}</CardTitle>
+          </CardHeader>
+          <CardContent>{finance}</CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardContent>

@@ -75,6 +75,8 @@ The page has three tabs:
 
 Below the tiles, a summary table lists all active members with their total due, total paid, and assignment status counts. If a member holds credit in that currency, a small badge next to their outstanding amount shows the balance — click it to open the [credit history popover](#settling-a-members-balance-and-paying-in-advance). If you hold `finance:record_payments`, each row also has a **Settle** (or **Add credit**) button.
 
+Below the table, a **Seasons** chart compares your seasons side by side, with one chart for each currency. For each season it shows one bar for fees, split into money paid, money still outstanding and money waived, and one bar for expenses. A fee belongs to its own season if it is a membership fee. Other fees belong to the season that was in effect on their due date, or on the date the fee was created if it has no due date. An expense belongs to the season in effect on the date it was spent. Fees and expenses from before your first season are not shown.
+
 **By assignment tab** — a flat list of individual payment records. Use the filter controls to narrow by member, fee, date range, or to include voided payments.
 
 **Expenses tab** — a list of all team expenditures. From this tab you can add, edit, and delete expense records (requires `finance:manage_fees`).
@@ -110,6 +112,12 @@ From this page you can:
 - Waive an individual assignment (e.g. hardship exemption).
 - Record a payment directly from the assignment list.
 - See only fees that are not fully paid yet (**Unpaid**, the default), or every fee (**All**).
+
+When you click **Assign members**, the dialog first lists the members who already have this fee, with their status. Members who have not paid yet are highlighted and shown first. You can only select members who do not have the fee yet. Click **Unassign** to remove a member from the fee. You can only unassign a member who has no payments for the fee, not even voided ones. If a member has already paid part of the fee, waive the rest instead. You cannot unassign members from membership or training fees, because Sideline creates those assignments automatically.
+
+### Finances on a member's profile
+
+A member's profile page has a **Finances** section with the same fees, totals and credit that the member sees under **My payments**. The QR codes, the top-up code and the payment history appear only on the member's own **My payments** page. Only the member, people with `finance:view` (Admin, Captain and Treasurer by default) and people with `member:edit` (coaches) can see this section.
 
 ### Splitting an assignment into installments
 

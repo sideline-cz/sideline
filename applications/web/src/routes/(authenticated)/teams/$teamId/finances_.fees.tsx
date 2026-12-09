@@ -76,6 +76,51 @@ function FeesRoute() {
   const [editFee, setEditFee] = React.useState<FeeView | null>(null);
   const [archiveFeeId, setArchiveFeeId] = React.useState<string | null>(null);
   const [assignFee, setAssignFee] = React.useState<FeeView | null>(null);
+  const [assigned, setAssigned] = React.useState<ReadonlyArray<FinanceApi.FeeAssignmentView>>([]);
+
+  const loadAssigned = async (fee: FeeView) => {
+    const feeId = Schema.decodeSync(Fee.FeeId)(fee.feeId);
+    const result = await ApiClient.asEffect().pipe(
+      Effect.flatMap((api) => api.finance.listAssignments({ params: { teamId, feeId } })),
+      Effect.mapError(() => ClientError.make(tr('assign_fee_dialog_loadFailed'))),
+      run(),
+    );
+    setAssigned(Option.getOrElse(result, () => []));
+  };
+
+  const openAssign = (fee: FeeView) => {
+    setAssigned([]);
+    setAssignFee(fee);
+    void loadAssigned(fee);
+  };
+
+  const handleUnassign = async (assignment: FinanceApi.FeeAssignmentView) => {
+    if (!assignFee) return;
+    const result = await ApiClient.asEffect().pipe(
+      Effect.flatMap((api) =>
+        api.finance.unassignFee({
+          params: { teamId, feeId: assignment.feeId, assignmentId: assignment.assignmentId },
+        }),
+      ),
+      Effect.catchTag('AssignmentHasPayments', () =>
+        Effect.fail(ClientError.make(tr('assign_fee_dialog_unassignHasPayments'))),
+      ),
+      Effect.catchTag('TrainingFeeImmutable', () =>
+        Effect.fail(ClientError.make(tr('fee_management_assignFailedTraining'))),
+      ),
+      Effect.catchTag('GeneratedFeeImmutable', () =>
+        Effect.fail(ClientError.make(tr('fee_management_assignFailedGenerated'))),
+      ),
+      Effect.mapError((e) =>
+        e._tag === 'ClientError' ? e : ClientError.make(tr('assign_fee_dialog_unassignFailed')),
+      ),
+      run({ success: tr('assign_fee_dialog_unassigned') }),
+    );
+    if (Option.isSome(result)) {
+      await loadAssigned(assignFee);
+      router.invalidate();
+    }
+  };
   const [importOpen, setImportOpen] = React.useState(false);
 
   const handleCreateSubmit = async (
@@ -204,7 +249,7 @@ function FeesRoute() {
         onImportFees={() => setImportOpen(true)}
         onEditFee={(fee) => setEditFee(fee)}
         onArchiveFee={(feeIdStr) => setArchiveFeeId(feeIdStr)}
-        onAssignMembers={(fee) => setAssignFee(fee)}
+        onAssignMembers={openAssign}
       />
       <FeeFormDialog
         open={createOpen}
@@ -234,6 +279,8 @@ function FeesRoute() {
           open={true}
           fee={assignFee}
           members={members}
+          assigned={assigned}
+          onUnassign={handleUnassign}
           onSubmit={handleAssignSubmit}
           onCancel={() => setAssignFee(null)}
         />

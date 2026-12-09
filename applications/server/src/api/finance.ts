@@ -32,6 +32,7 @@ const invalidAmount = new FinanceApi.InvalidAmount();
 const feeArchived = new FinanceApi.FeeArchived();
 const trainingFeeImmutable = new FinanceApi.TrainingFeeImmutable();
 const generatedFeeImmutable = new FinanceApi.GeneratedFeeImmutable();
+const assignmentHasPayments = new FinanceApi.AssignmentHasPayments();
 
 // ---------------------------------------------------------------------------
 // Helpers: build view DTOs from repo rows
@@ -179,6 +180,74 @@ export const isValidSplit = (
   (installments.length >= 2 &&
     installments.every((i) => i.amountMinor > 0) &&
     installments.reduce((sum, i) => sum + i.amountMinor, 0) === amountMinor);
+
+/** Groups one member's assignments and credit by currency. Shared by myStatus and memberStatus. */
+const toFinanceStatus = (
+  memberAssignments: ReadonlyArray<AssignmentViewRow>,
+  creditAccounts: ReadonlyArray<{
+    currency: FinanceApi.MyFinanceStatus['currency'];
+    balanceMinor: number;
+  }>,
+): ReadonlyArray<FinanceApi.MyFinanceStatus> => {
+  // Group assignments by currency
+  const byCurrency = new Map<
+    FinanceApi.MyFinanceStatus['currency'],
+    {
+      currency: FinanceApi.MyFinanceStatus['currency'];
+      assignmentViews: FinanceApi.FeeAssignmentView[];
+      outstanding: number;
+      creditMinor: number;
+    }
+  >();
+
+  for (const a of memberAssignments) {
+    const existing = byCurrency.get(a.currency);
+    const view = toAssignmentView(a);
+    const outstanding =
+      a.computed_status !== 'waived' && a.computed_status !== 'paid'
+        ? Math.max(0, a.due_minor - a.paid_minor)
+        : 0;
+    if (existing) {
+      existing.assignmentViews.push(view);
+      existing.outstanding += outstanding;
+    } else {
+      byCurrency.set(a.currency, {
+        currency: a.currency,
+        assignmentViews: [view],
+        outstanding,
+        creditMinor: 0,
+      });
+    }
+  }
+
+  // Merged in AFTER the assignment loop — a currency the member holds credit in but
+  // has no assignments for still gets a group (`assignments: []`,
+  // `totalOutstandingMinor: 0`), otherwise a member who paid in advance before any
+  // fee exists sees nothing at all.
+  for (const account of creditAccounts) {
+    const existing = byCurrency.get(account.currency);
+    if (existing) {
+      existing.creditMinor = account.balanceMinor;
+    } else {
+      byCurrency.set(account.currency, {
+        currency: account.currency,
+        assignmentViews: [],
+        outstanding: 0,
+        creditMinor: account.balanceMinor,
+      });
+    }
+  }
+
+  return Array.fromIterable(byCurrency.values()).map(
+    (entry) =>
+      new FinanceApi.MyFinanceStatus({
+        currency: entry.currency,
+        assignments: entry.assignmentViews,
+        totalOutstandingMinor: entry.outstanding,
+        creditMinor: entry.creditMinor,
+      }),
+  );
+};
 
 /** The fee must belong to the team and the assignment to the fee; any mismatch is a 404. */
 const loadAssignmentOfTeam = (
@@ -707,6 +776,38 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
           ),
         )
         // ------------------------------------------------------------------
+        // unassignFee
+        // ------------------------------------------------------------------
+        .handle('unassignFee', ({ params: { teamId, feeId, assignmentId } }) =>
+          Effect.Do.pipe(
+            Effect.bind('currentUser', () => Auth.CurrentUserContext.asEffect()),
+            Effect.bind('membership', ({ currentUser }) =>
+              requireMembership(members, teamId, currentUser.id, forbidden),
+            ),
+            Effect.tap(({ membership }) =>
+              requirePermission(membership, 'finance:manage_fees', forbidden),
+            ),
+            Effect.bind('loaded', () =>
+              loadAssignmentOfTeam(fees, assignments, teamId, feeId, assignmentId),
+            ),
+            Effect.tap(({ loaded }) =>
+              Option.isSome(loaded.fee.archived_at) ? Effect.fail(feeArchived) : Effect.void,
+            ),
+            // Generated assignments are owned by their generator, which would recreate the row.
+            Effect.tap(({ loaded }) =>
+              loaded.fee.kind !== 'manual'
+                ? Effect.fail(
+                    loaded.fee.kind === 'training' ? trainingFeeImmutable : generatedFeeImmutable,
+                  )
+                : Effect.void,
+            ),
+            Effect.flatMap(() => assignments.deleteIfNoPayments(assignmentId)),
+            Effect.flatMap((deleted) =>
+              deleted ? Effect.void : Effect.fail(assignmentHasPayments),
+            ),
+          ),
+        )
+        // ------------------------------------------------------------------
         // listInstallments / setInstallments
         // ------------------------------------------------------------------
         .handle('listInstallments', ({ params: { teamId, feeId, assignmentId } }) =>
@@ -851,6 +952,16 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
         // ------------------------------------------------------------------
         // overview
         // ------------------------------------------------------------------
+        .handle('seasonSummary', ({ params: { teamId } }) =>
+          Effect.Do.pipe(
+            Effect.bind('membership', () => requireReadAccess(members, teamId, forbidden)),
+            Effect.tap(({ membership }) =>
+              requirePermission(membership, 'finance:view', forbidden),
+            ),
+            Effect.flatMap(() => overview.seasonSummary(teamId)),
+            Effect.map(Array.map((row) => new FinanceApi.SeasonFinanceSummary(row))),
+          ),
+        )
         .handle('overview', ({ params: { teamId } }) =>
           Effect.Do.pipe(
             Effect.bind('membership', () => requireReadAccess(members, teamId, forbidden)),
@@ -893,66 +1004,44 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
             Effect.bind('creditAccounts', ({ membership }) =>
               credits.listAccountsByMember(membership.id),
             ),
-            Effect.map(({ memberAssignments, creditAccounts }) => {
-              // Group assignments by currency
-              const byCurrency = new Map<
-                FinanceApi.MyFinanceStatus['currency'],
-                {
-                  currency: FinanceApi.MyFinanceStatus['currency'];
-                  assignmentViews: FinanceApi.FeeAssignmentView[];
-                  outstanding: number;
-                  creditMinor: number;
-                }
-              >();
-
-              for (const a of memberAssignments) {
-                const existing = byCurrency.get(a.currency);
-                const view = toAssignmentView(a);
-                const outstanding =
-                  a.computed_status !== 'waived' && a.computed_status !== 'paid'
-                    ? Math.max(0, a.due_minor - a.paid_minor)
-                    : 0;
-                if (existing) {
-                  existing.assignmentViews.push(view);
-                  existing.outstanding += outstanding;
-                } else {
-                  byCurrency.set(a.currency, {
-                    currency: a.currency,
-                    assignmentViews: [view],
-                    outstanding,
-                    creditMinor: 0,
-                  });
-                }
-              }
-
-              // Merged in AFTER the assignment loop — a currency the member holds credit in but
-              // has no assignments for still gets a group (`assignments: []`,
-              // `totalOutstandingMinor: 0`), otherwise a member who paid in advance before any
-              // fee exists sees nothing at all.
-              for (const account of creditAccounts) {
-                const existing = byCurrency.get(account.currency);
-                if (existing) {
-                  existing.creditMinor = account.balanceMinor;
-                } else {
-                  byCurrency.set(account.currency, {
-                    currency: account.currency,
-                    assignmentViews: [],
-                    outstanding: 0,
-                    creditMinor: account.balanceMinor,
-                  });
-                }
-              }
-
-              return Array.fromIterable(byCurrency.values()).map(
-                (entry) =>
-                  new FinanceApi.MyFinanceStatus({
-                    currency: entry.currency,
-                    assignments: entry.assignmentViews,
-                    totalOutstandingMinor: entry.outstanding,
-                    creditMinor: entry.creditMinor,
-                  }),
-              );
-            }),
+            Effect.map(({ memberAssignments, creditAccounts }) =>
+              toFinanceStatus(memberAssignments, creditAccounts),
+            ),
+          ),
+        )
+        // ------------------------------------------------------------------
+        // memberStatus: the same view for another member
+        // ------------------------------------------------------------------
+        .handle('memberStatus', ({ params: { teamId, memberId } }) =>
+          Effect.Do.pipe(
+            Effect.bind('currentUser', () => Auth.CurrentUserContext.asEffect()),
+            Effect.bind('membership', ({ currentUser }) =>
+              requireMembership(members, teamId, currentUser.id, forbidden),
+            ),
+            // The member, a treasurer (finance:view) or a coach (member:edit).
+            Effect.tap(({ membership }) =>
+              membership.id === memberId ||
+              membership.permissions.includes('finance:view') ||
+              membership.permissions.includes('member:edit')
+                ? Effect.void
+                : Effect.fail(forbidden),
+            ),
+            Effect.tap(() =>
+              members
+                .findById(memberId)
+                .pipe(
+                  Effect.flatMap((target) =>
+                    Option.isSome(target) && target.value.team_id === teamId
+                      ? Effect.void
+                      : Effect.fail(forbidden),
+                  ),
+                ),
+            ),
+            Effect.bind('memberAssignments', () => assignments.findByTeamMember(memberId)),
+            Effect.bind('creditAccounts', () => credits.listAccountsByMember(memberId)),
+            Effect.map(({ memberAssignments, creditAccounts }) =>
+              toFinanceStatus(memberAssignments, creditAccounts),
+            ),
           ),
         )
         // ------------------------------------------------------------------

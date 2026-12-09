@@ -1,4 +1,5 @@
 import { Auth, Fee, Team, TeamMember } from '@sideline/domain';
+import { Schemas } from '@sideline/effect-lib';
 import { Effect, Layer, Schema, ServiceMap } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/unstable/sql';
 import { catchSqlErrors } from '~/repositories/catchSqlErrors.js';
@@ -19,6 +20,15 @@ class OverviewRow extends Schema.Class<OverviewRow>('OverviewRow')({
   paidCount: Schema.Number,
   // this row's currency, 0 when none (§6.3)
   creditMinor: Schema.Number,
+}) {}
+
+class SeasonSummaryRow extends Schema.Class<SeasonSummaryRow>('SeasonSummaryRow')({
+  seasonStartsAt: Schemas.DateTimeFromDate,
+  currency: Fee.CurrencyCode,
+  paidMinor: Schema.Number,
+  outstandingMinor: Schema.Number,
+  waivedMinor: Schema.Number,
+  expensesMinor: Schema.Number,
 }) {}
 
 // ---------------------------------------------------------------------------
@@ -161,7 +171,55 @@ const make = Effect.gen(function* () {
       catchSqlErrors,
     );
 
+  // A fee belongs to its own season (membership fees) or else to the season in effect on its
+  // due date (or creation date); an expense to the season in effect on its spent_at. Rows from
+  // before the first season are left out.
+  const seasonSummaryQuery = SqlSchema.findAll({
+    Request: Team.TeamId,
+    Result: SeasonSummaryRow,
+    execute: (teamId) => sql`
+      WITH income AS (
+        SELECT COALESCE(f.season_id, s.id) AS season_id, v.currency,
+               v.paid_minor AS paid,
+               CASE WHEN v.status IN ('paid', 'waived') THEN 0
+                    ELSE GREATEST(v.due_minor - v.paid_minor, 0) END AS outstanding,
+               CASE WHEN v.status = 'waived'
+                    THEN GREATEST(v.due_minor - v.paid_minor, 0) ELSE 0 END AS waived,
+               0 AS expenses
+          FROM fee_assignment_status_v v
+          JOIN fees f ON f.id = v.fee_id
+          LEFT JOIN LATERAL (
+            SELECT id FROM seasons
+             WHERE team_id = f.team_id AND starts_at <= COALESCE(f.due_at, f.created_at)
+             ORDER BY starts_at DESC LIMIT 1
+          ) s ON f.season_id IS NULL
+         WHERE v.team_id = ${teamId} AND f.archived_at IS NULL
+        UNION ALL
+        SELECT s.id, e.currency, 0, 0, 0, e.amount_minor
+          FROM expenses e
+          JOIN LATERAL (
+            SELECT id FROM seasons
+             WHERE team_id = e.team_id AND starts_at <= e.spent_at
+             ORDER BY starts_at DESC LIMIT 1
+          ) s ON true
+         WHERE e.team_id = ${teamId}
+      )
+      SELECT se.starts_at AS "seasonStartsAt", i.currency,
+             SUM(i.paid)::int AS "paidMinor",
+             SUM(i.outstanding)::int AS "outstandingMinor",
+             SUM(i.waived)::int AS "waivedMinor",
+             SUM(i.expenses)::int AS "expensesMinor"
+        FROM income i
+        JOIN seasons se ON se.id = i.season_id
+       GROUP BY se.starts_at, i.currency
+       ORDER BY se.starts_at, i.currency
+    `,
+  });
+
+  const seasonSummary = (teamId: Team.TeamId) => seasonSummaryQuery(teamId).pipe(catchSqlErrors);
+
   return {
+    seasonSummary,
     overviewByTeam,
     myStatus,
   };

@@ -55,6 +55,8 @@ interface MyPaymentsPageProps {
   teamId: string;
   myStatus: ReadonlyArray<MyFinanceStatus>;
   topup?: TopupDetails | null;
+  /** Another member's view (member detail): no title, top-up, QR codes or own payment history. */
+  readOnly?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -163,7 +165,12 @@ function TopupCard({ topup }: { topup: TopupDetails | null }) {
   );
 }
 
-export function MyPaymentsPage({ teamId, myStatus, topup = null }: MyPaymentsPageProps) {
+export function MyPaymentsPage({
+  teamId,
+  myStatus,
+  topup = null,
+  readOnly = false,
+}: MyPaymentsPageProps) {
   const kpis = computeKpis(myStatus);
   const hasOutstanding = myStatus.some((g) =>
     g.assignments.some((a) => isOutstandingStatus(a.status)),
@@ -224,7 +231,7 @@ export function MyPaymentsPage({ teamId, myStatus, topup = null }: MyPaymentsPag
 
   return (
     <div className='space-y-6'>
-      <h1 className='text-2xl font-bold'>{tr('my_payments_pageTitle')}</h1>
+      {!readOnly && <h1 className='text-2xl font-bold'>{tr('my_payments_pageTitle')}</h1>}
 
       {creditGroups.length > 0 && (
         <div className='flex flex-col gap-1'>
@@ -238,7 +245,7 @@ export function MyPaymentsPage({ teamId, myStatus, topup = null }: MyPaymentsPag
         </div>
       )}
 
-      <TopupCard topup={topup} />
+      {!readOnly && <TopupCard topup={topup} />}
 
       {/* KPI Cards */}
       <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
@@ -316,13 +323,15 @@ export function MyPaymentsPage({ teamId, myStatus, topup = null }: MyPaymentsPag
                         <tbody>
                           {filtered.map((assignment) => {
                             const a = assignment as FeeAssignmentView;
-                            const hasPayments = a.paidMinor > 0;
+                            // The history endpoint is the caller's own, so it is hidden here.
+                            const hasPayments = a.paidMinor > 0 && !readOnly;
                             const isExpanded = !!expanded[a.assignmentId];
                             const isQrExpanded = !!qrExpanded[a.assignmentId];
                             const isOutstanding =
-                              a.status === 'pending' ||
-                              a.status === 'partial' ||
-                              a.status === 'overdue';
+                              !readOnly &&
+                              (a.status === 'pending' ||
+                                a.status === 'partial' ||
+                                a.status === 'overdue');
                             return (
                               <React.Fragment key={a.assignmentId}>
                                 <tr className='border-b last:border-0'>
