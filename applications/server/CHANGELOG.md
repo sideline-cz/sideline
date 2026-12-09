@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.94.0
+
+### 🚀 Features
+- unassign members from fees, member finances, season chart (#863)
+
 ## 0.93.0
 
 ### 🚀 Features
