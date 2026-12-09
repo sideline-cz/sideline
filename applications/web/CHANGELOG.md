@@ -1,5 +1,10 @@
 # @sideline/web
 
+## 0.82.0
+
+### 🚀 Features
+- unassign members from fees, member finances, season chart (#863)
+
 ## 0.81.0
 
 ### 🚀 Features
