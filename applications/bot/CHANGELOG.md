@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.61.0
+
+### 🚀 Features
+- linked payer — one member pays another member's fees (#864)
+
+### 🐛 Fixes
+- the server re-claims onboarding syncs stuck in 'syncing' (#858)
+
 ## 0.60.3
 
 ### 🐛 Fixes
