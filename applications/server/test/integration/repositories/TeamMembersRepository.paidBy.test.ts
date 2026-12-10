@@ -63,6 +63,33 @@ describe('team_members.paid_by_member_id — DB rules (Task 1)', () => {
       expect(error._tag).toBe('SqlError');
     }).pipe(Effect.provide(TestLayer)),
   );
+
+  it.effect(
+    '1b. a cross-team link is rejected by the composite FK; deleting the payer nulls only the link',
+    () =>
+      Effect.gen(function* () {
+        const { team, payer, linked } = yield* seedPayerGroup({ link: false });
+        const sql = yield* SqlClient.SqlClient;
+
+        const otherOwner = yield* createUser('pg-other-owner');
+        const otherTeam = yield* createTeam(nextDiscordId(), otherOwner.id, 'Other Team');
+        const foreignUser = yield* createUser('pg-foreign');
+        const foreign = yield* createTeamMember(otherTeam.id, foreignUser.id);
+
+        const error = yield* Effect.flip(
+          sql`UPDATE team_members SET paid_by_member_id = ${foreign.id} WHERE id = ${linked.id}`,
+        );
+        expect(error._tag).toBe('SqlError');
+
+        yield* linkPayer(linked.id, payer.id);
+        yield* sql`DELETE FROM fee_assignments WHERE team_member_id = ${payer.id}`;
+        yield* sql`DELETE FROM team_members WHERE id = ${payer.id}`;
+        const rows = yield* sql<{ team_id: string; paid_by_member_id: string | null }>`
+        SELECT team_id::text, paid_by_member_id::text FROM team_members WHERE id = ${linked.id}
+      `;
+        expect(rows).toEqual([{ team_id: team.id, paid_by_member_id: null }]);
+      }).pipe(Effect.provide(TestLayer)),
+  );
 });
 
 describe('TeamMembersRepository.setPaidBy (Task 3)', () => {

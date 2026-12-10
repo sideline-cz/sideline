@@ -10,7 +10,7 @@
 // Additional components expected (will also fail until implemented):
 //   - The FinancesOverviewPage receives a `tabs` prop or renders "By member" + "By assignment" tabs
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('~/lib/translations.js', () => ({
@@ -55,6 +55,7 @@ type MemberOverviewRow = {
   partialCount: number;
   paidCount: number;
   creditMinor: number;
+  paidByMemberId?: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -364,5 +365,37 @@ describe('FinancesOverviewPage — partial badge', () => {
     render(<FinancesOverviewPage rows={[halfSettled, MEMBER_B_CZK]} />);
 
     expect(document.querySelector('[data-status="partial"]')).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Linked payer: the row action reflects what the Settle dialog pays — the group's fees
+// ---------------------------------------------------------------------------
+
+describe('FinancesOverviewPage — linked payer row action', () => {
+  const payer: MemberOverviewRow = {
+    ...MEMBER_A_CZK,
+    teamMemberId: 'payer',
+    memberName: 'Payer',
+    totalPaidMinor: MEMBER_A_CZK.totalDueMinor,
+    pendingCount: 0,
+  };
+  const actionOf = (name: string) => {
+    const row = screen.getByText(name).closest('tr');
+    if (row === null) throw new Error(`no row for ${name}`);
+    return within(row).getByRole('button');
+  };
+
+  it('a payer who owes nothing reads "Settle" while a linked member owes', () => {
+    const linked = { ...MEMBER_B_CZK, paidByMemberId: 'payer' };
+    render(<FinancesOverviewPage rows={[payer, linked]} canRecordPayments />);
+
+    expect(actionOf('Payer').textContent).toBe('finance_settle_action');
+  });
+
+  it('a payer who owes nothing and whose group owes nothing reads "Add credit"', () => {
+    render(<FinancesOverviewPage rows={[payer, MEMBER_B_CZK]} canRecordPayments />);
+
+    expect(actionOf('Payer').textContent).toBe('finance_settle_actionAddCredit');
   });
 });

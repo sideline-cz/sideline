@@ -310,6 +310,26 @@ describe('FinanceOverviewRepository — myStatus', () => {
       expect(owners).toEqual([outsider.id]);
     }).pipe(Effect.provide(TestLayer)),
   );
+
+  // FeeAssignmentsRepository.findByTeamMember(root, { payerGroup: true }) backs the web myStatus.
+  it.effect(
+    'findByTeamMember with payerGroup: the root gives P and L rows, an outsider only theirs',
+    () =>
+      Effect.gen(function* () {
+        const { payer, linked, outsider } = yield* seedPayerGroup();
+        const repo = yield* FeeAssignmentsRepository.asEffect();
+        const ownersOf = (id: typeof payer.id) =>
+          repo
+            .findByTeamMember(id, { payerGroup: true })
+            .pipe(Effect.map((rows) => rows.map((r) => r.team_member_id).sort()));
+
+        expect(yield* ownersOf(payer.id)).toEqual([payer.id, linked.id].sort());
+        expect(yield* ownersOf(outsider.id)).toEqual([outsider.id]);
+        // without the option, the root reads only its own rows
+        const own = yield* repo.findByTeamMember(payer.id);
+        expect(own.map((r) => r.team_member_id)).toEqual([payer.id]);
+      }).pipe(Effect.provide(TestLayer)),
+  );
 });
 
 // ---------------------------------------------------------------------------

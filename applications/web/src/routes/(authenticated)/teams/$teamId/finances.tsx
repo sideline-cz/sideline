@@ -263,7 +263,9 @@ function FinancesRoute() {
     [rows, assignments, activeSettleRow],
   );
   const settleIncludesFeesOf = activeSettleRow
-    ? linkedRowsOf(rows, activeSettleRow).map((r) => r.memberName ?? '—')
+    ? linkedRowsOf(rows, activeSettleRow)
+        .filter((r) => r.overdueCount + r.pendingCount > 0)
+        .map((r) => r.memberName ?? '—')
     : [];
 
   const handleSettleSubmit = async (req: FinanceApi.CreateSettlementRequest) => {

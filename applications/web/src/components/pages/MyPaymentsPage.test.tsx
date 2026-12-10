@@ -424,9 +424,7 @@ describe('MyPaymentsPage — payer group', () => {
       <MyPaymentsPage
         teamId={TEAM_ID}
         myStatus={[group]}
-        payerGroup={
-          { payer: Option.some({ memberId: 'member-p', name: 'Jan' }), paysFor: [] } as never
-        }
+        payerGroup={{ payer: Option.some({ memberId: 'member-p', name: 'Jan' }), paysFor: [] }}
       />,
     );
 
@@ -441,7 +439,7 @@ describe('MyPaymentsPage — payer group', () => {
       <MyPaymentsPage
         teamId={TEAM_ID}
         myStatus={[group]}
-        payerGroup={{ payer: Option.none(), paysFor: [] } as never}
+        payerGroup={{ payer: Option.none(), paysFor: [] }}
       />,
     );
 

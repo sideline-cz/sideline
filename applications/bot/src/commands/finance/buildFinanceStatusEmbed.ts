@@ -56,8 +56,11 @@ const NO_GROUP: GroupInput = { payerName: null, paysFor: [] };
 const MAX_FIELDS = 25;
 const MAX_FIELD_NAME = 250;
 
-const capName = (name: string): string =>
-  name.length > MAX_FIELD_NAME ? `${name.slice(0, MAX_FIELD_NAME)}…` : name;
+// Cut by code point, so an emoji surrogate pair never splits.
+const capName = (name: string): string => {
+  const chars = Array.from(name);
+  return chars.length > MAX_FIELD_NAME ? `${chars.slice(0, MAX_FIELD_NAME).join('')}…` : name;
+};
 
 const dueTime = (effectiveDueAt: string | null): number =>
   effectiveDueAt === null ? Number.POSITIVE_INFINITY : new Date(effectiveDueAt).getTime();
@@ -221,19 +224,24 @@ export const buildFinanceStatusEmbed = (opts: {
       : m.bot_finance_status_qrHintOpen({}, { locale }),
   );
 
+  // A linked member's `credits` are the payer's (the server reads the group root's accounts).
+  const { payerName } = group;
   const creditLines = credits
     .filter((c) => c.balanceMinor > 0)
-    .map((c) =>
-      m.bot_finance_status_credit(
-        { amount: formatMoney(c.balanceMinor, c.currency, locale) },
-        { locale },
-      ),
-    );
+    .map((c) => {
+      const amount = formatMoney(c.balanceMinor, c.currency, locale);
+      return payerName !== null
+        ? m.bot_finance_status_creditPayer({ payer: payerName, amount }, { locale })
+        : m.bot_finance_status_credit({ amount }, { locale });
+    });
 
+  const count = String(outstanding.length);
   const summary = isAllClear
     ? m.bot_finance_status_summaryClear({}, { locale })
     : isCoveredByCredit
-      ? m.bot_finance_status_summaryCovered({ count: String(outstanding.length) }, { locale })
+      ? payerName !== null
+        ? m.bot_finance_status_summaryCoveredPayer({ payer: payerName, count }, { locale })
+        : m.bot_finance_status_summaryCovered({ count }, { locale })
       : (isGroup ? m.bot_finance_status_summaryGroup : m.bot_finance_status_summary)(
           {
             amount: owedEntries

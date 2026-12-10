@@ -28,14 +28,20 @@ interface ForeignKey {
 
 const personForeignKeys = SqlClient.SqlClient.asEffect().pipe(
   Effect.flatMap((sql) =>
+    // pg_catalog, not information_schema: a composite FK has to pair each referencing column
+    // with the column it references. The `team_id` half of a same-team composite FK
+    // (team_members_paid_by_same_team_fkey) points at a team, not at a person.
     sql.unsafe<ForeignKey>(`
-      SELECT tc.table_name, kcu.column_name, ccu.table_name AS refs
-      FROM information_schema.table_constraints tc
-      JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name
-      JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name = ccu.constraint_name
-      WHERE tc.constraint_type = 'FOREIGN KEY'
-        AND ccu.table_name IN ('users', 'team_members')
-      ORDER BY ccu.table_name, tc.table_name, kcu.column_name
+      SELECT c.conrelid::regclass::text AS table_name, a.attname AS column_name,
+             c.confrelid::regclass::text AS refs
+      FROM pg_constraint c
+      CROSS JOIN LATERAL unnest(c.conkey, c.confkey) AS k(col, refcol)
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.col
+      JOIN pg_attribute ra ON ra.attrelid = c.confrelid AND ra.attnum = k.refcol
+      WHERE c.contype = 'f'
+        AND c.confrelid IN ('users'::regclass, 'team_members'::regclass)
+        AND ra.attname <> 'team_id'
+      ORDER BY 3, 1, 2
     `),
   ),
 );

@@ -631,8 +631,10 @@ const make = Effect.gen(function* () {
   // Linked payer: deactivation clears the member's own payer link AND the links of the members it
   // pays for. The only caller is the cascade, which already holds the per-team advisory lock and
   // the transaction; the withTransaction below is a savepoint there. Rows are locked in ONE
-  // ordered statement (FOR NO KEY UPDATE, ORDER BY id) before the clear, so this never deadlocks
-  // against another writer of the same rows. Separate statements, not a data-modifying CTE:
+  // ordered statement (FOR NO KEY UPDATE, ORDER BY id) before the clear. That prevents a deadlock
+  // only against writers that also lock team_members rows in id order (the missed_rsvps bulk
+  // update in EventRsvpsRepository does); a new multi-row writer must do the same. Separate
+  // statements, not a data-modifying CTE:
   // team_members_plan_recompute_trg uses transition tables.
   const deactivateMemberByIds = (teamId: Team.TeamId, memberId: TeamMember.TeamMemberId) =>
     sql

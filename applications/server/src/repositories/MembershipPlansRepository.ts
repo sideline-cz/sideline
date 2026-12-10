@@ -654,16 +654,26 @@ const make = Effect.gen(function* () {
       to_plan_id: Schema.OptionFromNullOr(MembershipPlan.MembershipPlanId),
     }),
     Result: Schema.Struct({ id: TeamMember.TeamMemberId }),
+    // Rows are locked in id order first: the deactivation cascade
+    // (TeamMembersRepository.deactivateMemberByIds) locks a payer and its linked members in id
+    // order, and an unordered bulk UPDATE could hold one and wait for the other (40P01).
     execute: (input) => sql`
+      WITH targets AS MATERIALIZED (
+        SELECT tm.id FROM team_members tm
+        WHERE tm.team_id = ${input.team_id} AND tm.active
+          AND tm.membership_plan_id IS NOT DISTINCT FROM ${input.from_plan_id}
+          AND tm.membership_plan_id IS DISTINCT FROM ${input.to_plan_id}
+          AND (${input.to_plan_id === null} OR EXISTS (
+            SELECT 1 FROM membership_plans mp
+            WHERE mp.id = ${input.to_plan_id} AND mp.team_id = tm.team_id AND mp.archived_at IS NULL
+          ))
+        ORDER BY tm.id
+        FOR NO KEY UPDATE OF tm
+      )
       UPDATE team_members tm
       SET membership_plan_id = ${input.to_plan_id}
-      WHERE tm.team_id = ${input.team_id} AND tm.active
-        AND tm.membership_plan_id IS NOT DISTINCT FROM ${input.from_plan_id}
-        AND tm.membership_plan_id IS DISTINCT FROM ${input.to_plan_id}
-        AND (${input.to_plan_id === null} OR EXISTS (
-          SELECT 1 FROM membership_plans mp
-          WHERE mp.id = ${input.to_plan_id} AND mp.team_id = tm.team_id AND mp.archived_at IS NULL
-        ))
+      FROM targets t
+      WHERE tm.id = t.id
       RETURNING tm.id
     `,
   });

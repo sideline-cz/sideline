@@ -59,6 +59,39 @@ describe('buildFinanceStatusEmbed — payer group', () => {
     );
   });
 
+  it("linked member: credit and the covered summary name the payer's credit", () => {
+    const result = buildFinanceStatusEmbed({
+      assignments: [fee('Annual', 'Eva', '2030-01-01T00:00:00Z')],
+      credits: [{ currency: 'CZK', balanceMinor: 60000 }],
+      group: { payerName: 'Jan', paysFor: [] },
+      locale: 'en',
+    });
+    const description = result.embeds[0]?.description ?? '';
+
+    expect(description).toContain(
+      m.bot_finance_status_summaryCoveredPayer({ payer: 'Jan', count: '1' }, { locale: 'en' }),
+    );
+    expect(description).toContain('Jan has');
+    expect(description).not.toContain(
+      m.bot_finance_status_credit({ amount: '' }, { locale: 'en' }),
+    );
+    expect(description).not.toContain('your credit');
+  });
+
+  it('a payer keeps the own-credit wording', () => {
+    const description =
+      buildFinanceStatusEmbed({
+        assignments: [fee('Annual', 'Jan', '2030-01-01T00:00:00Z')],
+        credits: [{ currency: 'CZK', balanceMinor: 60000 }],
+        group: { payerName: null, paysFor: ['Eva'] },
+        locale: 'en',
+      }).embeds[0]?.description ?? '';
+
+    expect(description).toContain(
+      m.bot_finance_status_summaryCovered({ count: '1' }, { locale: 'en' }),
+    );
+  });
+
   it('not in a group: plain fee names, no group line', () => {
     const result = buildFinanceStatusEmbed({
       assignments: [fee('Annual', 'Eva', '2030-01-01T00:00:00Z')],

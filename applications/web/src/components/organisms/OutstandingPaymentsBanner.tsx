@@ -33,10 +33,12 @@ export type MyFinanceStatus = {
   totalOutstandingMinor: number;
 };
 
-/** Only "is the caller in a linked-payer group" matters here (`getPayerGroup`). */
+type PayerGroupMember = { memberId: string; name: string };
+
+/** The caller's linked-payer group (`getPayerGroup`). `null` when it failed to load. */
 export type PayerGroup = {
-  payer: Option.Option<unknown>;
-  paysFor: ReadonlyArray<unknown>;
+  payer: Option.Option<PayerGroupMember>;
+  paysFor: ReadonlyArray<PayerGroupMember>;
 };
 
 interface OutstandingPaymentsBannerProps {

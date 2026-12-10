@@ -652,6 +652,12 @@ const MockTeamMembersRepositoryLayer = Layer.succeed(TeamMembersRepository, {
   unassignRole: () => Effect.void,
   setJerseyNumber: () => Effect.void,
   setPaidBy: () => Effect.void,
+  findById: (id: TeamMember.TeamMemberId) => {
+    const teamId = memberTeamMap.get(id);
+    return Effect.succeed(
+      teamId === undefined ? Option.none() : Option.some({ id, team_id: teamId }),
+    );
+  },
 } as any);
 
 const MockHttpClientLayer = Layer.succeed(
@@ -1536,6 +1542,34 @@ describe('Finance API — setMemberPayer', () => {
 
   it('with finance:manage_fees → 204', async () => {
     expect((await setPayer('treasurer-token')).status).toBe(204);
+  });
+});
+
+// Linked payer read gate: the caller, or finance:view / member:edit on a member of the same team.
+// The generic SQL stub returns no rows, so a 200 is an empty group.
+describe('Finance API — getPayerGroup', () => {
+  const getGroup = (token: string, memberId?: TeamMember.TeamMemberId) =>
+    handler(
+      new Request(
+        `http://localhost/teams/${TEST_TEAM_ID}/finance/payer-group${memberId === undefined ? '' : `?memberId=${memberId}`}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      ),
+    );
+
+  it('plain member asks for another member → 403', async () => {
+    expect((await getGroup('player-token', TEST_CAPTAIN_MEMBER_ID)).status).toBe(403);
+  });
+
+  it('plain member with no memberId → 200', async () => {
+    expect((await getGroup('player-token')).status).toBe(200);
+  });
+
+  it('treasurer asks for a member of the same team → 200', async () => {
+    expect((await getGroup('treasurer-token', TEST_PLAYER_MEMBER_ID)).status).toBe(200);
+  });
+
+  it('treasurer asks for a member of another team → 403', async () => {
+    expect((await getGroup('treasurer-token', TEST_OTHER_TEAM_MEMBER_ID)).status).toBe(403);
   });
 });
 

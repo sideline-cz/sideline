@@ -4,6 +4,7 @@ import React from 'react';
 import { QrPaymentCode } from '~/components/atoms/QrPaymentCode.js';
 import { PaymentStatusBadge } from '~/components/molecules/PaymentStatusBadge.js';
 import { MyPaymentHistoryRow } from '~/components/organisms/MyPaymentHistoryRow.js';
+import type { PayerGroup } from '~/components/organisms/OutstandingPaymentsBanner.js';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { formatLocalDate } from '~/lib/datetime';
 import { computeKpis } from '~/lib/finance/computeKpis.js';
@@ -49,14 +50,6 @@ type TopupDetails = {
   variableSymbol: string | null;
   recipientName: string | null;
   qrPngDataUrl: string | null;
-};
-
-type PayerGroupMember = { memberId: string; name: string };
-
-/** The caller's linked-payer group (`getPayerGroup`). `null` when it failed to load. */
-export type PayerGroup = {
-  payer: Option.Option<PayerGroupMember>;
-  paysFor: ReadonlyArray<PayerGroupMember>;
 };
 
 interface MyPaymentsPageProps {

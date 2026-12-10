@@ -83,10 +83,12 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/members/$me
               financeStatus: api.finance
                 .memberStatus({ params: { teamId, memberId } })
                 .pipe(Effect.catch(() => Effect.succeed(null))),
-              // Linked payer. A failure only hides the "Paid by" rows.
+              // Linked payer. A failure only hides the "Paid by" rows. A plain member viewing
+              // another member gets 403 by design — not worth a warning.
               payerGroup: api.finance
                 .getPayerGroup({ params: { teamId }, query: { memberId: Option.some(memberId) } })
                 .pipe(
+                  Effect.catchTag('FinanceForbidden', () => Effect.succeed(null)),
                   Effect.tapError((e) => Effect.logWarning('Failed to load payer group', e)),
                   Effect.catch(() => Effect.succeed(null)),
                 ),

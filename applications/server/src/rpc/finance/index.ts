@@ -185,9 +185,10 @@ export const FinanceRpcLive = FinanceRpcRepos.pipe(
               ),
               // A credit, symbol or group lookup that fails must not fail the whole command: the
               // member still gets their fee list, just without the QR, the credit line and the
-              // group lines.
+              // group lines. Accepted: statusGroups (myStatusQuery derives the root itself) still
+              // holds the group's rows then, shown without member prefixes.
               Effect.catchTag(['SqlError', 'SchemaError'], (e) =>
-                Effect.logWarning('Finance/GetMyStatus: credit/symbol lookup failed', e).pipe(
+                Effect.logWarning('Finance/GetMyStatus: credit/symbol/group lookup failed', e).pipe(
                   Effect.as(NO_MEMBER_EXTRAS),
                 ),
               ),
