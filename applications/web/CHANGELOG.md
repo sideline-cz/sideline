@@ -1,5 +1,10 @@
 # @sideline/web
 
+## 0.83.0
+
+### 🚀 Features
+- linked payer — one member pays another member's fees (#864)
+
 ## 0.82.0
 
 ### 🚀 Features
