@@ -36,7 +36,7 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/')({
   },
   loader: async ({ params, context }) => {
     const teamId = Schema.decodeSync(Team.TeamId)(params.teamId);
-    const [dashboard, myStatus, layout] = await ApiClient.asEffect().pipe(
+    const [dashboard, myStatus, layout, payerGroup] = await ApiClient.asEffect().pipe(
       Effect.flatMap((api) =>
         Effect.all([
           api.dashboard.getDashboard({ params: { teamId } }),
@@ -48,19 +48,25 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/')({
             Effect.tapError((e) => Effect.logWarning('Failed to load dashboard layout', e)),
             Effect.catch(() => Effect.succeed(DEFAULT_LAYOUT)),
           ),
+          api.finance
+            .getPayerGroup({ params: { teamId }, query: { memberId: Option.none() } })
+            .pipe(
+              Effect.tapError((e) => Effect.logWarning('Failed to load payer group', e)),
+              Effect.catch(() => Effect.succeed<FinanceApi.PayerGroupView | null>(null)),
+            ),
         ]),
       ),
       warnAndCatchAll,
       context.run,
     );
-    return { dashboard, myStatus, layout };
+    return { dashboard, myStatus, layout, payerGroup };
   },
 });
 
 function TeamDetailRoute() {
   const { teamId } = Route.useParams();
   const { user, teams } = Route.useRouteContext();
-  const { dashboard, myStatus, layout } = Route.useLoaderData();
+  const { dashboard, myStatus, layout, payerGroup } = Route.useLoaderData();
   const run = useRun();
   const router = useRouter();
 
@@ -97,6 +103,7 @@ function TeamDetailRoute() {
       team={team}
       dashboard={dashboard}
       myStatus={myStatus}
+      payerGroup={payerGroup}
       layout={layout}
       onSaveLayout={handleSaveLayout}
     />

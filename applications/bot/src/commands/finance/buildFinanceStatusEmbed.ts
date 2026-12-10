@@ -40,7 +40,27 @@ export type AssignmentInput = {
   paidMinor: number;
   status: FeeAssignment.FeeAssignmentStatus;
   effectiveDueAt: string | null;
+  /** Fee owner. Shown as a prefix only inside a payer group. */
+  memberName?: string | null;
 };
+
+/** Linked payer group of the caller. Both empty → not in a group, output as before. */
+export type GroupInput = {
+  payerName: string | null;
+  paysFor: ReadonlyArray<string>;
+};
+
+const NO_GROUP: GroupInput = { payerName: null, paysFor: [] };
+
+// Discord limits: 25 fields per embed, 256 chars per field name.
+const MAX_FIELDS = 25;
+const MAX_FIELD_NAME = 250;
+
+const capName = (name: string): string =>
+  name.length > MAX_FIELD_NAME ? `${name.slice(0, MAX_FIELD_NAME)}…` : name;
+
+const dueTime = (effectiveDueAt: string | null): number =>
+  effectiveDueAt === null ? Number.POSITIVE_INFINITY : new Date(effectiveDueAt).getTime();
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -64,14 +84,23 @@ const overdueDays = (effectiveDueAt: string | null): number => {
 // ---------------------------------------------------------------------------
 
 const buildFields = (
-  assignments: ReadonlyArray<AssignmentInput>,
+  outstanding: ReadonlyArray<AssignmentInput>,
+  isGroup: boolean,
   locale: Locale,
 ): Array<Discord.RichEmbedField> => {
-  const outstanding = assignments.filter(
-    (a) => a.status === 'pending' || a.status === 'partial' || a.status === 'overdue',
-  );
+  // In a group, fees read in settlement order (oldest due first, no date last).
+  const ordered = isGroup
+    ? [...outstanding].sort((a, b) => dueTime(a.effectiveDueAt) - dueTime(b.effectiveDueAt))
+    : outstanding;
 
-  return outstanding.map((assignment): Discord.RichEmbedField => {
+  const fields = ordered.map((assignment): Discord.RichEmbedField => {
+    const feeName =
+      isGroup && assignment.memberName
+        ? m.bot_finance_status_feeMember(
+            { member: assignment.memberName, fee: assignment.feeName },
+            { locale },
+          )
+        : assignment.feeName;
     const remaining = assignment.dueMinor - assignment.paidMinor;
     const amountStr = formatMoney(
       remaining > 0 ? remaining : assignment.dueMinor,
@@ -83,7 +112,7 @@ const buildFields = (
     if (assignment.status === 'overdue') {
       const days = overdueDays(assignment.effectiveDueAt);
       return {
-        name: m.bot_finance_status_feeOverdue({ fee: assignment.feeName }, { locale }),
+        name: capName(m.bot_finance_status_feeOverdue({ fee: feeName }, { locale })),
         value: m.bot_finance_status_feeOverdueValue(
           { amount: amountStr, date: dateStr, days: String(days) },
           { locale },
@@ -94,7 +123,7 @@ const buildFields = (
 
     if (assignment.status === 'partial') {
       return {
-        name: m.bot_finance_status_feePartial({ fee: assignment.feeName }, { locale }),
+        name: capName(m.bot_finance_status_feePartial({ fee: feeName }, { locale })),
         value: m.bot_finance_status_feePartialValue(
           { amount: amountStr, date: dateStr },
           { locale },
@@ -105,11 +134,22 @@ const buildFields = (
 
     // pending
     return {
-      name: m.bot_finance_status_feePending({ fee: assignment.feeName }, { locale }),
+      name: capName(m.bot_finance_status_feePending({ fee: feeName }, { locale })),
       value: m.bot_finance_status_feePendingValue({ amount: amountStr, date: dateStr }, { locale }),
       inline: false,
     };
   });
+
+  if (fields.length <= MAX_FIELDS) return fields;
+  const shown = fields.slice(0, MAX_FIELDS - 1);
+  return [
+    ...shown,
+    {
+      name: m.bot_finance_status_moreFees({ n: fields.length - shown.length }, { locale }),
+      value: '\u200b',
+      inline: false,
+    },
+  ];
 };
 
 // ---------------------------------------------------------------------------
@@ -124,9 +164,11 @@ export const buildFinanceStatusEmbed = (opts: {
   assignments: ReadonlyArray<AssignmentInput>;
   credits?: ReadonlyArray<CreditInput>;
   qr?: Option.Option<StatusQrInput>;
+  group?: GroupInput;
   locale: Locale;
 }): FinanceStatusEmbedResult => {
-  const { assignments, credits = [], qr = Option.none(), locale } = opts;
+  const { assignments, credits = [], qr = Option.none(), group = NO_GROUP, locale } = opts;
+  const isGroup = group.payerName !== null || group.paysFor.length > 0;
 
   const outstanding = assignments.filter(
     (a) => a.status === 'pending' || a.status === 'partial' || a.status === 'overdue',
@@ -192,7 +234,7 @@ export const buildFinanceStatusEmbed = (opts: {
     ? m.bot_finance_status_summaryClear({}, { locale })
     : isCoveredByCredit
       ? m.bot_finance_status_summaryCovered({ count: String(outstanding.length) }, { locale })
-      : m.bot_finance_status_summary(
+      : (isGroup ? m.bot_finance_status_summaryGroup : m.bot_finance_status_summary)(
           {
             amount: owedEntries
               .map(([currency, minor]) => formatMoney(minor, currency, locale))
@@ -202,14 +244,29 @@ export const buildFinanceStatusEmbed = (opts: {
           { locale },
         );
 
-  const description = [summary, ...creditLines, ...Option.toArray(qrHint)].join('\n\n');
+  // One group line after the summary, also on all-clear, so a linked member still sees who pays.
+  const groupLines =
+    group.payerName !== null
+      ? [m.bot_finance_status_paidBy({ payer: group.payerName }, { locale })]
+      : group.paysFor.length > 0
+        ? [
+            m.bot_finance_status_alsoPaysFor(
+              { names: group.paysFor.join(m.common_listSeparator({}, { locale })) },
+              { locale },
+            ),
+          ]
+        : [];
+
+  const description = [summary, ...groupLines, ...creditLines, ...Option.toArray(qrHint)].join(
+    '\n\n',
+  );
 
   const embed: Discord.RichEmbed = {
     title,
     color,
     description,
     // No fields when there is nothing open — the all-clear embed stays a one-liner.
-    ...(isAllClear ? {} : { fields: buildFields(assignments, locale) }),
+    ...(isAllClear ? {} : { fields: buildFields(outstanding, isGroup, locale) }),
     ...Option.match(qr, {
       onNone: () => ({}),
       onSome: ({ imageUrl }) => ({ image: { url: imageUrl } }),

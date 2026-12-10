@@ -28,8 +28,14 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/my-payments
               Effect.tapError((e) => Effect.logWarning('Failed to load top-up details', e)),
               Effect.catch(() => Effect.succeed<BankSyncApi.MyTopupView | null>(null)),
             ),
+            payerGroup: api.finance
+              .getPayerGroup({ params: { teamId }, query: { memberId: Option.none() } })
+              .pipe(
+                Effect.tapError((e) => Effect.logWarning('Failed to load payer group', e)),
+                Effect.catch(() => Effect.succeed<FinanceApi.PayerGroupView | null>(null)),
+              ),
           },
-          { concurrency: 2 },
+          { concurrency: 3 },
         ),
       ),
       context.run,
@@ -47,6 +53,7 @@ function MyPaymentsRoute() {
     <MyPaymentsPage
       teamId={teamId}
       myStatus={data?.myStatus ?? []}
+      payerGroup={data?.payerGroup ?? null}
       topup={
         topup === null
           ? null

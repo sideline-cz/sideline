@@ -5,6 +5,10 @@ description: User-facing changes to Sideline.
 
 This page lists user-visible changes to Sideline. For developer-level release notes, see the GitHub repository.
 
+## 2026-12-10 — New: one member can pay for another
+
+A treasurer can now set a **payer** for a member, for example a parent for a child. Open the member's profile and use **Paid by** in the Finances section. A payment on the payer's variable symbol pays the fees of everyone in the group, oldest first, and any overpayment becomes the payer's credit. **My payments** and `/finance` show the whole group. A linked member's own variable symbol still pays only her own fees. In a group, reminder DMs and per-fee QR codes are not shown; use the payer's top-up code. The link clears when either member is deactivated. `/finance` now works only in a server channel, not in a direct message. See [Letting one member pay for another](/guides/finances/#letting-one-member-pay-for-another).
+
 ## 2026-11-27 — New: chat with the AI assistant in Discord
 
 Type **/assistant** in your team's Discord server to open a thread where you chat with the same AI assistant as on the web, as your own Sideline account. Threads are private by default; choose `visibility: public` to make one visible to the channel (only your messages reach the assistant). Proposed changes show **Confirm** and **Discard** buttons, and nothing changes until you confirm. See [AI assistant](/guides/ai-assistant/#chat-with-it-in-discord).

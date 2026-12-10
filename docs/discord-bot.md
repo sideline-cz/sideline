@@ -452,6 +452,8 @@ Maximum duration: 10 years (3 650 days). Out-of-range or zero-value inputs retur
 
 **Description:** Show your current fee status (outstanding fees, payment progress).
 
+**Availability:** Guild-only (`dm_permission: false`). In a DM the command is not offered.
+
 **Czech sub-command name:** `stav`
 
 **Options:** None.
@@ -465,6 +467,8 @@ Maximum duration: 10 years (3 650 days). Out-of-range or zero-value inputs retur
    - If all assignments are paid or waived, the embed is **green** with an "all clear" description.
    - If any assignment is overdue, the embed is **red**. If any is pending or partial (with no overdue), the embed is **amber**.
    - Each outstanding assignment appears as an embed field showing fee name, amount due (remaining), due date, and — for overdue items — how many days past due.
+   - **Payer groups:** when the member is in a payer group (a linked member, or a payer who pays for others), the embed is one combined list for the whole group. Every field name is prefixed with the fee owner (`Member · Fee`), fields are sorted by effective due date ascending (the settlement order, nulls last), and the description shows a group summary ("Together you owe ... across N open fees"), then one group line ("{payer} pays your fees" for a linked member, "You also pay for: ..." for the payer), then the credit line. The group line also appears on the all-clear embed. The QR code is one code for the combined net total using the payer's variable symbol. The RPC carries `member_name` per assignment plus `payer_name` and `pays_for` on the result.
+   - Discord allows 25 embed fields. A longer list is cut to 24 fields plus a 25th field "...and N more". Field names over 250 characters are truncated with an ellipsis.
    - The embed footer shows today's date.
 5. If the guild is not found in Sideline, the bot silently returns the "all clear" embed (the server is not connected to this Discord server).
 

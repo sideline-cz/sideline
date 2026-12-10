@@ -3,6 +3,7 @@ import { Schemas } from '@sideline/effect-lib';
 import { Effect, Layer, Schema, ServiceMap } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/unstable/sql';
 import { catchSqlErrors } from '~/repositories/catchSqlErrors.js';
+import { payerGroupMembers } from '~/repositories/payerGroup.js';
 
 // ---------------------------------------------------------------------------
 // Row schemas
@@ -20,6 +21,7 @@ class OverviewRow extends Schema.Class<OverviewRow>('OverviewRow')({
   paidCount: Schema.Number,
   // this row's currency, 0 when none (§6.3)
   creditMinor: Schema.Number,
+  paidByMemberId: Schema.OptionFromNullOr(TeamMember.TeamMemberId),
 }) {}
 
 class SeasonSummaryRow extends Schema.Class<SeasonSummaryRow>('SeasonSummaryRow')({
@@ -71,7 +73,8 @@ const make = Effect.gen(function* () {
         COUNT(v.assignment_id) FILTER (WHERE v.status IN ('pending', 'partial'))::int AS "pendingCount",
         COUNT(v.assignment_id) FILTER (WHERE v.status = 'partial')::int AS "partialCount",
         COUNT(v.assignment_id) FILTER (WHERE v.status = 'paid')::int AS "paidCount",
-        COALESCE(MAX(a.balance_minor), 0)::int AS "creditMinor"
+        COALESCE(MAX(a.balance_minor), 0)::int AS "creditMinor",
+        tm.paid_by_member_id AS "paidByMemberId"
       FROM keys k
       LEFT JOIN team_members tm ON tm.id = k.team_member_id
       LEFT JOIN users u ON u.id = tm.user_id
@@ -80,11 +83,14 @@ const make = Effect.gen(function* () {
              ON v.assignment_id = fa.id AND v.currency = k.currency AND v.team_id = ${teamId}
       LEFT JOIN member_credit_accounts a
              ON a.team_member_id = k.team_member_id AND a.currency = k.currency
-      GROUP BY k.team_member_id, k.currency, u.name, u.discord_display_name, u.discord_nickname, u.username
+      GROUP BY k.team_member_id, k.currency, u.name, u.discord_display_name, u.discord_nickname, u.username,
+               tm.paid_by_member_id
       ORDER BY 2 ASC, k.currency ASC
     `,
   });
 
+  // Linked payer: a member-facing read, rooted at the caller's ROOT (the payer when linked), so
+  // payer and linked member see the same group (payerGroup.ts). member_name names each fee's owner.
   const myStatusQuery = SqlSchema.findAll({
     Request: Schema.Struct({ team_id: Team.TeamId, user_id: Auth.UserId }),
     Result: Schema.Struct({
@@ -116,12 +122,14 @@ const make = Effect.gen(function* () {
         v.effective_due_at,
         v.waived_reason,
         COALESCE(u.name, u.discord_display_name, u.discord_nickname, u.username) AS member_name
-      FROM team_members tm
-      JOIN fee_assignment_status_v v ON v.team_id = tm.team_id
-      JOIN fee_assignments fa ON fa.id = v.assignment_id AND fa.team_member_id = tm.id
+      FROM team_members me
+      CROSS JOIN LATERAL ${sql.unsafe(payerGroupMembers('COALESCE(me.paid_by_member_id, me.id)'))} g
+      JOIN team_members tm ON tm.id = g.id
+      JOIN fee_assignments fa ON fa.team_member_id = tm.id
+      JOIN fee_assignment_status_v v ON v.assignment_id = fa.id
       LEFT JOIN users u ON u.id = tm.user_id
-      WHERE tm.team_id = ${input.team_id}
-        AND tm.user_id = ${input.user_id}
+      WHERE me.team_id = ${input.team_id}
+        AND me.user_id = ${input.user_id}
       ORDER BY v.currency ASC, fa.created_at ASC
     `,
   });

@@ -326,6 +326,21 @@ export const EXPORT_MANIFEST: ReadonlyArray<ExportedTable> = [
   own('poll_votes', 'team_members', ['team_member_id'], pseudonymised),
   own('polls', 'team_members', ['created_by'], authorship),
   own('roster_members', 'team_members', ['team_member_id'], pseudonymised),
+  skip(
+    'team_members',
+    'team_members',
+    ['paid_by_member_id'],
+    'Rows matched by this link are OTHER members — the members this person pays for (linked ' +
+      'payer). Exporting them would leak their data. The person’s own row, with their own ' +
+      'payer link, is exported through the user_id relationship.',
+    {
+      kind: 'keep',
+      reason:
+        'A plain FK (ON DELETE SET NULL). team_members rows are pseudonymised, never deleted, ' +
+        'so a link to an erased payer stays until the deactivation cascade clears it (the ' +
+        'Discord leave). Until then the linked members read the pseudonymised payer name.',
+    },
+  ),
   own('team_challenge_completions', 'team_members', ['member_id'], pseudonymised),
   own('team_challenges', 'team_members', ['created_by'], authorship),
   own('training_game_participants', 'team_members', ['team_member_id'], pseudonymised),

@@ -9,6 +9,11 @@
  * `member_credit_accounts` row, team-scoped, `FOR UPDATE OF a` — before any `fee_assignments`
  * lock. `voidDeposit` takes the account lock before the deposit read. Neither ever takes a bare
  * `FOR UPDATE` that would pull `team_members` into the lock order.
+ *
+ * Linked payer: `settle` still takes ONE account row (the settled member's), then the
+ * `fee_assignments` of that member's PAYER GROUP (`payerGroup.ts`) in ONE statement ordered by
+ * `fa.id`, `FOR UPDATE OF fa`. Every payment row and the deposit name the settled member (the
+ * root, the source of the money); `fee_assignment_id` records whose fee was paid.
  */
 import {
   Auth,
@@ -25,6 +30,7 @@ import * as Schemas from '@sideline/effect-lib/Schemas';
 import { type DateTime, Effect, Layer, Option, Schema, ServiceMap } from 'effect';
 import { SqlClient } from 'effect/unstable/sql';
 import { catchSqlErrors } from '~/repositories/catchSqlErrors.js';
+import { payerGroupMembers } from '~/repositories/payerGroup.js';
 
 // ---------------------------------------------------------------------------
 // Row schemas
@@ -169,6 +175,10 @@ export const make = (options: MemberCreditsRepositoryOptions = {}) =>
         // keeps this deadlock-free against the bank matcher, §3.1). Base tables, not the view: a
         // view row cannot be locked. Excludes waived (stored_status), paid (amount > paid), and
         // archived-fee (f.archived_at) rows, and never sums currencies (f.currency).
+        // Linked payer: the candidates are the PAYER GROUP of the settled member (itself plus
+        // the active members it pays for; payerGroup.ts), all in this ONE ordered statement —
+        // never a loop per member. FOR UPDATE OF fa: the row source reads team_members with a
+        // plain read and must not lock it.
         const lockAssignments = () =>
           sql<AssignmentLockRow>`
             SELECT fa.id::text                       AS id,
@@ -177,10 +187,11 @@ export const make = (options: MemberCreditsRepositoryOptions = {}) =>
                    fa.amount_minor::text              AS amount_minor,
                    fa.paid_minor::text                AS paid_minor,
                    COALESCE(fa.due_at, f.due_at)      AS effective_due_at
-              FROM fee_assignments fa
+              FROM (SELECT ${input.teamMemberId}::uuid AS id) payer
+             CROSS JOIN LATERAL ${sql.unsafe(payerGroupMembers('payer.id'))} g
+              JOIN fee_assignments fa ON fa.team_member_id = g.id
               JOIN fees f ON f.id = fa.fee_id
-             WHERE fa.team_member_id = ${input.teamMemberId}
-               AND f.team_id         = ${input.teamId}
+             WHERE f.team_id         = ${input.teamId}
                AND f.currency        = ${input.currency}
                AND f.archived_at IS NULL
                AND fa.stored_status  = 'active'
@@ -547,6 +558,14 @@ export const make = (options: MemberCreditsRepositoryOptions = {}) =>
        * stale check reconciles against the FULL outstanding total. One open training fee
        * therefore parks a member's whole auto-apply until the month turns. Deliberate -- a
        * treasurer who wants it sooner still has Settle, which is unchanged.
+       *
+       * LINKED PAYER. Driven from the ACCOUNT: the outstanding sum and the training gate both
+       * cover the account member's payer group (payerGroup.ts), clause for clause with settle's
+       * group lockAssignments, so expectedOutstandingMinor is the GROUP total (plan D8). The
+       * gate is therefore per GROUP: a linked member's open-period training fee parks the
+       * payer's auto-apply too (documented; Settle still works). A linked member with her own
+       * credit is a second candidate rooted at herself; when both run in one tick the second
+       * may hit SettlementStale and retries next tick.
        * NOTE: never use backticks in this comment - the whole query is a template literal.
        */
       const findAutoApplyCandidates = () =>
@@ -559,17 +578,18 @@ export const make = (options: MemberCreditsRepositoryOptions = {}) =>
           readonly recorded_by_user_id: string;
         }>`
           SELECT tm.team_id::text                      AS team_id,
-                 fa.team_member_id::text               AS team_member_id,
-                 f.currency                            AS currency,
+                 a.team_member_id::text                AS team_member_id,
+                 a.currency                            AS currency,
                  a.balance_minor::text                 AS balance_minor,
                  SUM(fa.amount_minor - fa.paid_minor)::text AS outstanding_minor,
                  ts.auto_apply_credit_by_user_id::text  AS recorded_by_user_id
-            FROM fee_assignments fa
-            JOIN fees f           ON f.id = fa.fee_id
-            JOIN team_members tm  ON tm.id = fa.team_member_id AND tm.team_id = f.team_id
+            FROM member_credit_accounts a
+            JOIN team_members tm  ON tm.id = a.team_member_id
             JOIN team_settings ts ON ts.team_id = tm.team_id
-            JOIN member_credit_accounts a
-              ON a.team_member_id = fa.team_member_id AND a.currency = f.currency
+           CROSS JOIN LATERAL ${sql.unsafe(payerGroupMembers('a.team_member_id'))} g
+            JOIN fee_assignments fa ON fa.team_member_id = g.id
+            JOIN fees f           ON f.id = fa.fee_id AND f.team_id = tm.team_id
+                                 AND f.currency = a.currency
            WHERE ts.auto_apply_credit_by_user_id IS NOT NULL
              AND a.balance_minor > 0
              AND f.archived_at IS NULL
@@ -577,20 +597,20 @@ export const make = (options: MemberCreditsRepositoryOptions = {}) =>
              AND fa.amount_minor > fa.paid_minor
              AND NOT EXISTS (
                SELECT 1
-                 FROM fee_assignments fa2
+                 FROM ${sql.unsafe(payerGroupMembers('a.team_member_id'))} g2
+                 JOIN fee_assignments fa2 ON fa2.team_member_id = g2.id
                  JOIN fees f2 ON f2.id = fa2.fee_id
-                WHERE fa2.team_member_id = fa.team_member_id
-                  AND f2.team_id         = f.team_id
-                  AND f2.currency        = f.currency
+                WHERE f2.team_id         = tm.team_id
+                  AND f2.currency        = a.currency
                   AND f2.archived_at IS NULL
                   AND fa2.stored_status  = 'active'
                   AND fa2.amount_minor   > fa2.paid_minor
                   AND f2.kind            = 'training'
                   AND (f2.period_start + INTERVAL '1 month')::timestamptz > now()
              )
-           GROUP BY tm.team_id, fa.team_member_id, f.currency, a.balance_minor,
+           GROUP BY tm.team_id, a.team_member_id, a.currency, a.balance_minor,
                     ts.auto_apply_credit_by_user_id
-           ORDER BY fa.team_member_id ASC, f.currency ASC
+           ORDER BY a.team_member_id ASC, a.currency ASC
         `.pipe(
           Effect.map((rows) =>
             rows.map((row) => ({

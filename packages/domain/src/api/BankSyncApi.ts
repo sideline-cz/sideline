@@ -234,6 +234,8 @@ export class BankTransactionCandidateAssignment extends Schema.Class<BankTransac
   currency: CurrencyCode,
   outstandingMinor: AmountMinor,
   effectiveDueAt: Schema.OptionFromNullOr(Schemas.DateTimeFromIsoString),
+  // owner of the assignment; candidates span the payer group of the resolved member
+  memberName: Schema.OptionFromNullOr(Schema.String),
 }) {}
 
 /** A payment already linked to this transaction — populated for `partially_matched`/`matched`. */

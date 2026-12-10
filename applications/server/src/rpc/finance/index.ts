@@ -18,10 +18,21 @@ import { BankTokenExpiryEventsRepository } from '~/repositories/BankTokenExpiryE
 import { FinanceOverviewRepository } from '~/repositories/FinanceOverviewRepository.js';
 import { PaymentReminderSyncEventsRepository } from '~/repositories/PaymentReminderSyncEventsRepository.js';
 import { PaymentRemindersSentRepository } from '~/repositories/PaymentRemindersSentRepository.js';
+import { inGroupSql, type LoadedPayerGroup, loadPayerGroup } from '~/repositories/payerGroup.js';
 import { TeamMembersRepository } from '~/repositories/TeamMembersRepository.js';
 import { TeamsRepository } from '~/repositories/TeamsRepository.js';
 import { UsersRepository } from '~/repositories/UsersRepository.js';
 import { renderQrPng } from '~/services/QrRenderer.js';
+
+// `Finance/GetMyStatus` fallback when the credit / symbol / group lookup fails.
+const NO_MEMBER_EXTRAS: {
+  readonly creditAccounts: ReadonlyArray<{
+    readonly currency: string;
+    readonly balanceMinor: number;
+  }>;
+  readonly variableSymbol: string | null;
+  readonly group: LoadedPayerGroup | null;
+} = { creditAccounts: [], variableSymbol: null, group: null };
 
 // Split into two `.pipe()` chains (repositories, then handlers) — `Effect.Do.pipe(...)`'s
 // combinator count otherwise exceeds `pipe`'s ~20-argument overload ceiling once the five new
@@ -143,40 +154,41 @@ export const FinanceRpcLive = FinanceRpcRepos.pipe(
           // one more member tips TypeScript's inference over and silently collapses `AppLive`'s
           // `R` to `unknown` — surfacing as an unrelated-looking error in `run.ts`. The same
           // reason `Finance/GetPaymentQr` below reads `fee_assignments` through `sql` directly.
+          // Linked payer: the group (loadPayerGroup, raw SQL for the same reason) roots the
+          // credit and the VS at the caller's ROOT — the payer when linked. One QR for the group:
+          // group outstanding minus the PAYER's credit, on the payer's VS (plan D11).
           Effect.bind('member_', ({ member }) =>
-            Effect.all(
-              {
-                creditAccounts: sql<{
-                  readonly currency: string;
-                  readonly balance_minor: string;
-                }>`
-                  SELECT currency, balance_minor::text AS balance_minor
-                    FROM member_credit_accounts WHERE team_member_id = ${member.id}
-                `.pipe(
-                  Effect.map((rows) =>
-                    rows.map((row) => ({
-                      currency: row.currency,
-                      balanceMinor: Number(row.balance_minor),
-                    })),
-                  ),
-                ),
-                variableSymbol: sql<{ readonly variable_symbol: string | null }>`
-                  SELECT variable_symbol FROM team_members WHERE id = ${member.id}
-                `.pipe(Effect.map((rows) => rows[0]?.variable_symbol ?? null)),
-              },
-              { concurrency: 2 },
-            ).pipe(
-              // A credit or symbol lookup that fails must not fail the whole command: the member
-              // still gets their fee list, just without the QR and without the credit line.
-              Effect.catchTag('SqlError', (e) =>
-                Effect.logWarning('Finance/GetMyStatus: credit/symbol lookup failed', e).pipe(
-                  Effect.as({
-                    creditAccounts: [] as ReadonlyArray<{
+            loadPayerGroup(sql, member.id).pipe(
+              Effect.flatMap((group) =>
+                Effect.all(
+                  {
+                    creditAccounts: sql<{
                       readonly currency: string;
-                      readonly balanceMinor: number;
-                    }>,
-                    variableSymbol: null as string | null,
-                  }),
+                      readonly balance_minor: string;
+                    }>`
+                      SELECT currency, balance_minor::text AS balance_minor
+                        FROM member_credit_accounts WHERE team_member_id = ${group.rootId}
+                    `.pipe(
+                      Effect.map((rows) =>
+                        rows.map((row) => ({
+                          currency: row.currency,
+                          balanceMinor: Number(row.balance_minor),
+                        })),
+                      ),
+                    ),
+                    variableSymbol: sql<{ readonly variable_symbol: string | null }>`
+                      SELECT variable_symbol FROM team_members WHERE id = ${group.rootId}
+                    `.pipe(Effect.map((rows) => rows[0]?.variable_symbol ?? null)),
+                  },
+                  { concurrency: 2 },
+                ).pipe(Effect.map((rest) => ({ ...rest, group }))),
+              ),
+              // A credit, symbol or group lookup that fails must not fail the whole command: the
+              // member still gets their fee list, just without the QR, the credit line and the
+              // group lines.
+              Effect.catchTag(['SqlError', 'SchemaError'], (e) =>
+                Effect.logWarning('Finance/GetMyStatus: credit/symbol lookup failed', e).pipe(
+                  Effect.as(NO_MEMBER_EXTRAS),
                 ),
               ),
             ),
@@ -216,7 +228,7 @@ export const FinanceRpcLive = FinanceRpcRepos.pipe(
               },
             }),
           ),
-          Effect.map(({ statusGroups, creditAccounts, qr }) => {
+          Effect.map(({ statusGroups, creditAccounts, qr, member_ }) => {
             const groups = statusGroups.map((group) => {
               const assignments = group.assignments.map((row) => {
                 const effectiveDueAtStr = Option.map(row.effective_due_at, (date: Date) =>
@@ -231,6 +243,7 @@ export const FinanceRpcLive = FinanceRpcRepos.pipe(
                   due_minor: Schema.decodeSync(Fee.AmountMinor)(row.due_minor),
                   paid_minor: Schema.decodeSync(Fee.AmountMinor)(row.paid_minor),
                   effective_due_at: effectiveDueAtStr,
+                  member_name: Option.getOrNull(row.member_name),
                 });
               });
               return new FinanceRpcModels.FinanceStatusCurrencyGroup({
@@ -244,7 +257,12 @@ export const FinanceRpcLive = FinanceRpcRepos.pipe(
                 assignments,
               });
             });
-            return new FinanceRpcModels.GetMyStatusResult({ groups, qr });
+            return new FinanceRpcModels.GetMyStatusResult({
+              groups,
+              qr,
+              payer_name: member_.group?.payer?.name ?? null,
+              pays_for: member_.group?.paysFor.map((m) => m.name) ?? [],
+            });
           }),
         ),
   ),
@@ -326,9 +344,11 @@ export const FinanceRpcLive = FinanceRpcRepos.pipe(
               readonly paid_minor: string;
               readonly currency: string;
               readonly fee_name: string;
+              readonly in_group: boolean;
             }>`
               SELECT f.team_id::text AS team_id, tm.variable_symbol,
-                     fa.amount_minor::text, fa.paid_minor::text, f.currency, f.name AS fee_name
+                     fa.amount_minor::text, fa.paid_minor::text, f.currency, f.name AS fee_name,
+                     ${sql.unsafe(inGroupSql('tm'))} AS in_group
               FROM fee_assignments fa
               JOIN fees f ON f.id = fa.fee_id
               JOIN team_members tm ON tm.id = fa.team_member_id
@@ -337,7 +357,9 @@ export const FinanceRpcLive = FinanceRpcRepos.pipe(
           ),
           Effect.flatMap(({ row }) => {
             const assignmentRow = row[0];
-            if (assignmentRow === undefined) {
+            // Linked payer (D10): no per-fee QR inside a group — the reminder goes out without
+            // one; the group's only QR is the combined one on the payer's VS (/finance).
+            if (assignmentRow === undefined || assignmentRow.in_group) {
               return Effect.fail(new FinanceRpcModels.FinanceQrUnavailable());
             }
             return bankSyncConfigRepo

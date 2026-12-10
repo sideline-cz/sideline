@@ -21,6 +21,9 @@ export class FinanceStatusAssignment extends Schema.Class<FinanceStatusAssignmen
   due_minor: AmountMinor,
   paid_minor: AmountMinor,
   effective_due_at: Schema.OptionFromNullOr(Schema.String), // ISO string for transport
+  // owner of the fee (linked payer groups list several members). Decoding default: the bot
+  // deploys before the server, so it must read old payloads without this key.
+  member_name: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(() => null)),
 }) {}
 
 export class FinanceStatusCurrencyGroup extends Schema.Class<FinanceStatusCurrencyGroup>(
@@ -57,6 +60,10 @@ export class GetMyStatusResult extends Schema.Class<GetMyStatusResult>('GetMySta
   // type-inference than `SyncRpcs`' already-large union survives — it collapses `AppLive`'s `R`
   // to `unknown` and surfaces as an unrelated error in `run.ts`.
   qr: Schema.NullOr(PaymentQrResult),
+  // Linked payer group. payer_name: the caller's payer (when linked). pays_for: names of the
+  // active members the caller pays for. Decoding defaults: the bot deploys before the server.
+  payer_name: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(() => null)),
+  pays_for: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(() => [])),
 }) {}
 
 /**

@@ -54,6 +54,8 @@ vi.mock('~/lib/translations.js', () => ({
       finance_column_paid: 'Paid',
       finance_column_status: 'Status',
       my_payments_credit_summary: 'You have {amount} in credit',
+      my_payments_paidBy_note: '{payer} pays your fees.',
+      my_payments_qr_toggleAria: 'Show payment details and QR code',
     };
     const template = map[key] ?? key;
     if (!params) return template;
@@ -406,5 +408,45 @@ describe('MyPaymentsPage — credit summary', () => {
     render(<MyPaymentsPage teamId={TEAM_ID} myStatus={[group]} />);
 
     expect(screen.queryByText(/in credit/)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Linked payer — design §4, `.dev-loop/plan.md` Task 10 #3, #4. `payerGroup` is the decoded
+// `PayerGroupView` from `getPayerGroup` (`payer` is an Option). TDD: the group case fails until
+// MyPaymentsPage takes `payerGroup`.
+// ---------------------------------------------------------------------------
+
+describe('MyPaymentsPage — payer group', () => {
+  it('in a group: the paid-by note and member name show, the per-fee QR toggle is hidden', () => {
+    const group = makeGroup('CZK', [makeAssignment('a1', 'pending')]);
+    render(
+      <MyPaymentsPage
+        teamId={TEAM_ID}
+        myStatus={[group]}
+        payerGroup={
+          { payer: Option.some({ memberId: 'member-p', name: 'Jan' }), paysFor: [] } as never
+        }
+      />,
+    );
+
+    expect(screen.getByText('Jan pays your fees.')).not.toBeNull();
+    expect(screen.getByText('Alice')).not.toBeNull();
+    expect(screen.queryByLabelText('Show payment details and QR code')).toBeNull();
+  });
+
+  it('not in a group: no note, no member name, the per-fee QR toggle stays', () => {
+    const group = makeGroup('CZK', [makeAssignment('a1', 'pending')]);
+    render(
+      <MyPaymentsPage
+        teamId={TEAM_ID}
+        myStatus={[group]}
+        payerGroup={{ payer: Option.none(), paysFor: [] } as never}
+      />,
+    );
+
+    expect(screen.queryByText(/pays your fees/)).toBeNull();
+    expect(screen.queryByText('Alice')).toBeNull();
+    expect(screen.getByLabelText('Show payment details and QR code')).not.toBeNull();
   });
 });

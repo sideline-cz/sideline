@@ -1,5 +1,5 @@
 import { type DateTime, Option } from 'effect';
-import { ChevronRight, QrCode } from 'lucide-react';
+import { ChevronRight, QrCode, Users } from 'lucide-react';
 import React from 'react';
 import { QrPaymentCode } from '~/components/atoms/QrPaymentCode.js';
 import { PaymentStatusBadge } from '~/components/molecules/PaymentStatusBadge.js';
@@ -51,10 +51,20 @@ type TopupDetails = {
   qrPngDataUrl: string | null;
 };
 
+type PayerGroupMember = { memberId: string; name: string };
+
+/** The caller's linked-payer group (`getPayerGroup`). `null` when it failed to load. */
+export type PayerGroup = {
+  payer: Option.Option<PayerGroupMember>;
+  paysFor: ReadonlyArray<PayerGroupMember>;
+};
+
 interface MyPaymentsPageProps {
   teamId: string;
   myStatus: ReadonlyArray<MyFinanceStatus>;
   topup?: TopupDetails | null;
+  /** In a group, `myStatus` holds the whole group's fees (server side). */
+  payerGroup?: PayerGroup | null;
   /** Another member's view (member detail): no title, top-up, QR codes or own payment history. */
   readOnly?: boolean;
 }
@@ -169,8 +179,22 @@ export function MyPaymentsPage({
   teamId,
   myStatus,
   topup = null,
+  payerGroup = null,
   readOnly = false,
 }: MyPaymentsPageProps) {
+  const payer = payerGroup === null ? Option.none() : payerGroup.payer;
+  const paysFor = payerGroup?.paysFor ?? [];
+  const isGroup = Option.isSome(payer) || paysFor.length > 0;
+  const groupNote = Option.match(payer, {
+    onSome: (p) => tr('my_payments_paidBy_note', { payer: p.name }),
+    onNone: () =>
+      paysFor.length > 0
+        ? tr('my_payments_alsoPaysFor_note', {
+            names: paysFor.map((m) => m.name).join(tr('common_listSeparator')),
+          })
+        : null,
+  });
+
   const kpis = computeKpis(myStatus);
   const hasOutstanding = myStatus.some((g) =>
     g.assignments.some((a) => isOutstandingStatus(a.status)),
@@ -233,12 +257,28 @@ export function MyPaymentsPage({
     <div className='space-y-6'>
       {!readOnly && <h1 className='text-2xl font-bold'>{tr('my_payments_pageTitle')}</h1>}
 
+      {groupNote !== null && (
+        <p className='flex items-center gap-2 text-sm text-muted-foreground'>
+          <Users className='size-4 shrink-0' aria-hidden='true' />
+          {groupNote}
+        </p>
+      )}
+
       {creditGroups.length > 0 && (
         <div className='flex flex-col gap-1'>
           {creditGroups.map((group) => (
             <p key={group.currency} className='text-sm text-emerald-700 dark:text-emerald-400'>
-              {tr('my_payments_credit_summary', {
-                amount: formatMoney(group.creditMinor, group.currency, 'en'),
+              {Option.match(payer, {
+                // A linked member's group credit is the payer's credit.
+                onSome: (p) =>
+                  tr('my_payments_credit_summaryPayer', {
+                    payer: p.name,
+                    amount: formatMoney(group.creditMinor, group.currency, 'en'),
+                  }),
+                onNone: () =>
+                  tr('my_payments_credit_summary', {
+                    amount: formatMoney(group.creditMinor, group.currency, 'en'),
+                  }),
               })}
             </p>
           ))}
@@ -327,8 +367,11 @@ export function MyPaymentsPage({
                             const hasPayments = a.paidMinor > 0 && !readOnly;
                             const isExpanded = !!expanded[a.assignmentId];
                             const isQrExpanded = !!qrExpanded[a.assignmentId];
+                            // No per-fee QR in a group: it would carry the payer's VS, and the
+                            // server settles the group oldest-first, not this fee (plan D10).
                             const isOutstanding =
                               !readOnly &&
+                              !isGroup &&
                               (a.status === 'pending' ||
                                 a.status === 'partial' ||
                                 a.status === 'overdue');
@@ -353,7 +396,14 @@ export function MyPaymentsPage({
                                       </button>
                                     )}
                                   </td>
-                                  <td className='py-2 px-3 font-medium'>{a.feeName}</td>
+                                  <td className='py-2 px-3 font-medium'>
+                                    {isGroup && Option.isSome(a.memberName) && (
+                                      <span className='block text-xs font-normal text-muted-foreground'>
+                                        {a.memberName.value}
+                                      </span>
+                                    )}
+                                    {a.feeName}
+                                  </td>
                                   <td className='py-2 px-3 text-muted-foreground'>
                                     {Option.match(a.effectiveDueAt, {
                                       onNone: () => '—',
@@ -393,6 +443,8 @@ export function MyPaymentsPage({
                                       <MyPaymentHistoryRow
                                         teamId={teamId}
                                         feeId={a.feeId}
+                                        // Group members can share a fee: keep this row's payments.
+                                        assignmentId={isGroup ? a.assignmentId : undefined}
                                         currency={group.currency}
                                       />
                                     </td>

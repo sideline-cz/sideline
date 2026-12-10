@@ -1,4 +1,4 @@
-import { Discord, Role, Team, TeamMember, User } from '@sideline/domain';
+import { Discord, FinanceApi, Role, Team, TeamMember, User } from '@sideline/domain';
 import { LogicError, Schemas, SqlErrors } from '@sideline/effect-lib';
 import { Data, Effect, Layer, Option, pipe, Schema, ServiceMap } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/unstable/sql';
@@ -27,6 +27,13 @@ export class VariableSymbolConflict extends Data.TaggedError('VariableSymbolConf
    * "taken by someone you don't recognise" a normal state, so the client says who left. */
   readonly holderActive: boolean;
 }> {}
+
+interface PaidByCheckRow {
+  readonly member_active: boolean;
+  readonly member_is_payer: boolean;
+  readonly payer_ok: boolean;
+  readonly payer_has_payer: boolean;
+}
 
 const VARIABLE_SYMBOL_UNIQUE_CONSTRAINT = 'uq_team_members_team_variable_symbol';
 
@@ -621,11 +628,90 @@ const make = Effect.gen(function* () {
       include_inactive: options?.includeInactive === true,
     }).pipe(catchSqlErrors);
 
+  // Linked payer: deactivation clears the member's own payer link AND the links of the members it
+  // pays for. The only caller is the cascade, which already holds the per-team advisory lock and
+  // the transaction; the withTransaction below is a savepoint there. Rows are locked in ONE
+  // ordered statement (FOR NO KEY UPDATE, ORDER BY id) before the clear, so this never deadlocks
+  // against another writer of the same rows. Separate statements, not a data-modifying CTE:
+  // team_members_plan_recompute_trg uses transition tables.
   const deactivateMemberByIds = (teamId: Team.TeamId, memberId: TeamMember.TeamMemberId) =>
-    deactivateMemberQuery({
-      team_id: teamId,
-      member_id: memberId,
-    }).pipe(catchSqlErrors);
+    sql
+      .withTransaction(
+        sql`
+          SELECT 1 FROM team_members
+           WHERE team_id = ${teamId} AND (id = ${memberId} OR paid_by_member_id = ${memberId})
+           ORDER BY id
+           FOR NO KEY UPDATE
+        `.pipe(
+          Effect.andThen(
+            sql`
+              UPDATE team_members SET paid_by_member_id = NULL
+               WHERE team_id = ${teamId}
+                 AND (id = ${memberId} OR paid_by_member_id = ${memberId})
+                 AND paid_by_member_id IS NOT NULL
+            `,
+          ),
+          Effect.andThen(deactivateMemberQuery({ team_id: teamId, member_id: memberId })),
+        ),
+      )
+      .pipe(catchSqlErrors);
+
+  // Linked payer — set or clear the member's payer. Depth 1: a payer never has a payer, and a
+  // member who pays for someone never gets a payer. That check reads team-wide state, so the
+  // read-then-write below is safe ONLY because every writer of paid_by_member_id holds the
+  // per-team advisory lock (this method and the deactivation cascade). lock_timeout first: an
+  // interactive endpoint must not pin a pool connection while parked on the lock (AGENTS.md
+  // "Per-Team Advisory Lock Guarding an Invariant Check").
+  const setPaidBy = (
+    teamId: Team.TeamId,
+    memberId: TeamMember.TeamMemberId,
+    payerId: Option.Option<TeamMember.TeamMemberId>,
+  ): Effect.Effect<void, FinanceApi.FinanceMemberNotFound | FinanceApi.InvalidPayer> => {
+    const payerIdOrNull = Option.getOrNull(payerId);
+    const validate = (
+      rows: ReadonlyArray<PaidByCheckRow>,
+    ): Effect.Effect<void, FinanceApi.FinanceMemberNotFound | FinanceApi.InvalidPayer> => {
+      const row = rows[0];
+      if (row === undefined || !row.member_active)
+        return Effect.fail(new FinanceApi.FinanceMemberNotFound());
+      if (payerIdOrNull === null) return Effect.void;
+      if (payerIdOrNull === memberId)
+        return Effect.fail(new FinanceApi.InvalidPayer({ reason: 'self' }));
+      if (!row.payer_ok)
+        return Effect.fail(new FinanceApi.InvalidPayer({ reason: 'payer_not_found' }));
+      if (row.payer_has_payer)
+        return Effect.fail(new FinanceApi.InvalidPayer({ reason: 'payer_has_payer' }));
+      if (row.member_is_payer)
+        return Effect.fail(new FinanceApi.InvalidPayer({ reason: 'member_is_payer' }));
+      return Effect.void;
+    };
+    return sql
+      .withTransaction(
+        sql`SET LOCAL lock_timeout = '5s'`.pipe(
+          Effect.andThen(sql`SELECT pg_advisory_xact_lock(hashtext(${teamId}))`),
+          Effect.andThen(
+            sql<PaidByCheckRow>`
+              SELECT m.active AS member_active,
+                     EXISTS (SELECT 1 FROM team_members c
+                              WHERE c.paid_by_member_id = m.id AND c.active) AS member_is_payer,
+                     (p.id IS NOT NULL AND p.active) AS payer_ok,
+                     (p.paid_by_member_id IS NOT NULL) AS payer_has_payer
+                FROM team_members m
+                LEFT JOIN team_members p ON p.id = ${payerIdOrNull} AND p.team_id = m.team_id
+               WHERE m.id = ${memberId} AND m.team_id = ${teamId}
+            `,
+          ),
+          Effect.flatMap(validate),
+          Effect.andThen(
+            sql`
+              UPDATE team_members SET paid_by_member_id = ${payerIdOrNull}
+               WHERE id = ${memberId} AND team_id = ${teamId}
+            `,
+          ),
+        ),
+      )
+      .pipe(catchSqlErrors, Effect.asVoid);
+  };
 
   const reactivateMember = (memberId: TeamMember.TeamMemberId) =>
     reactivateMemberQuery({ member_id: memberId }).pipe(catchSqlErrors);
@@ -904,6 +990,7 @@ const make = Effect.gen(function* () {
     findMembershipByDiscordAndTeam,
     findRosterMemberByIds,
     deactivateMemberByIds,
+    setPaidBy,
     reactivateMember,
     getDefaultRoleId,
     assignRole,

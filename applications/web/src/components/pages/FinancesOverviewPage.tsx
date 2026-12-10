@@ -38,6 +38,8 @@ export type MemberOverviewRow = {
   paidCount: number;
   // This row's currency, 0 when the member holds no credit in it.
   creditMinor: number;
+  // Linked payer: data for the Settle dialog's group total, never rendered.
+  paidByMemberId?: string | null;
 };
 
 interface FinancesOverviewPageProps {

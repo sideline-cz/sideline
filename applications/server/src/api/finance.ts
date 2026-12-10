@@ -20,6 +20,7 @@ import {
 } from '~/repositories/MemberCreditsRepository.js';
 import { NotificationsRepository } from '~/repositories/NotificationsRepository.js';
 import { PaymentsRepository, type PaymentViewRow } from '~/repositories/PaymentsRepository.js';
+import { loadPayerGroup } from '~/repositories/payerGroup.js';
 import { TeamMembersRepository } from '~/repositories/TeamMembersRepository.js';
 import { recordPaymentForMemberTx } from '~/services/FinanceWrites.js';
 import { feeGroupKey, planFeeImport } from '~/utils/planFeeImport.js';
@@ -984,6 +985,7 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
                     partialCount: row.partialCount,
                     paidCount: row.paidCount,
                     creditMinor: row.creditMinor,
+                    paidByMemberId: row.paidByMemberId,
                   }),
               ),
             ),
@@ -998,11 +1000,16 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
             Effect.bind('membership', ({ currentUser }) =>
               requireMembership(members, teamId, currentUser.id, forbidden),
             ),
-            Effect.bind('memberAssignments', ({ membership }) =>
-              assignments.findByTeamMember(membership.id),
+            // Linked payer: a member-facing read rooted at the caller's ROOT (the payer when
+            // linked) — the group's fees and the payer's credit. Response shape unchanged.
+            Effect.bind('group', ({ membership }) =>
+              loadPayerGroup(sql, membership.id).pipe(catchSqlErrors),
             ),
-            Effect.bind('creditAccounts', ({ membership }) =>
-              credits.listAccountsByMember(membership.id),
+            Effect.bind('memberAssignments', ({ group }) =>
+              assignments.findByTeamMember(group.rootId, { payerGroup: true }),
+            ),
+            Effect.bind('creditAccounts', ({ group }) =>
+              credits.listAccountsByMember(group.rootId),
             ),
             Effect.map(({ memberAssignments, creditAccounts }) =>
               toFinanceStatus(memberAssignments, creditAccounts),
@@ -1053,9 +1060,12 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
             Effect.bind('membership', ({ currentUser }) =>
               requireMembership(members, teamId, currentUser.id, forbidden),
             ),
+            // Linked payer (D3): history follows the fee — payments on any fee of the caller's
+            // group, whoever paid them.
             Effect.bind('list', ({ membership }) =>
               payments.listByTeam(teamId, {
-                memberId: Option.some(membership.id),
+                memberId: Option.none(),
+                payerGroupOf: Option.some(membership.id),
                 feeId: query.feeId,
                 from: Option.none(),
                 to: Option.none(),
@@ -1120,6 +1130,62 @@ export const FinanceApiLive = HttpApiBuilder.group(Api, 'finance', (handlers) =>
               });
             }),
             Effect.map(({ list }) => Array.map(list, toMemberCreditDepositView)),
+          ),
+        )
+        // ------------------------------------------------------------------
+        // setMemberPayer (linked payer)
+        // ------------------------------------------------------------------
+        .handle('setMemberPayer', ({ params: { teamId, memberId }, payload }) =>
+          Effect.Do.pipe(
+            Effect.bind('currentUser', () => Auth.CurrentUserContext.asEffect()),
+            Effect.bind('membership', ({ currentUser }) =>
+              requireMembership(members, teamId, currentUser.id, forbidden),
+            ),
+            Effect.tap(({ membership }) =>
+              requirePermission(membership, 'finance:manage_fees', forbidden),
+            ),
+            Effect.tap(() => members.setPaidBy(teamId, memberId, payload.payerMemberId)),
+            Effect.asVoid,
+          ),
+        )
+        // ------------------------------------------------------------------
+        // getPayerGroup (linked payer): the member's payer and the members it pays for
+        // ------------------------------------------------------------------
+        .handle('getPayerGroup', ({ params: { teamId }, query }) =>
+          Effect.Do.pipe(
+            Effect.bind('currentUser', () => Auth.CurrentUserContext.asEffect()),
+            Effect.bind('membership', ({ currentUser }) =>
+              requireMembership(members, teamId, currentUser.id, forbidden),
+            ),
+            Effect.let('target', ({ membership }) =>
+              Option.getOrElse(query.memberId, () => membership.id),
+            ),
+            // Another member: the same gate as memberStatus — a treasurer (finance:view) or a
+            // coach (member:edit), and the target belongs to this team.
+            Effect.tap(({ membership, target }) =>
+              target === membership.id
+                ? Effect.void
+                : membership.permissions.includes('finance:view') ||
+                    membership.permissions.includes('member:edit')
+                  ? members
+                      .findById(target)
+                      .pipe(
+                        Effect.flatMap((row) =>
+                          Option.isSome(row) && row.value.team_id === teamId
+                            ? Effect.void
+                            : Effect.fail(forbidden),
+                        ),
+                      )
+                  : Effect.fail(forbidden),
+            ),
+            Effect.flatMap(({ target }) => loadPayerGroup(sql, target).pipe(catchSqlErrors)),
+            Effect.map(
+              (group) =>
+                new FinanceApi.PayerGroupView({
+                  payer: Option.fromNullishOr(group.payer),
+                  paysFor: group.paysFor,
+                }),
+            ),
           ),
         )
         // ------------------------------------------------------------------

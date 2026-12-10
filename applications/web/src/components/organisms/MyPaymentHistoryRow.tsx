@@ -28,6 +28,8 @@ type PaymentView = {
 interface MyPaymentHistoryRowProps {
   teamId: string;
   feeId: string;
+  /** Keep only this assignment's payments — a payer group can hold the fee more than once. */
+  assignmentId?: string;
   currency: string;
 }
 
@@ -35,7 +37,12 @@ interface MyPaymentHistoryRowProps {
 // Component
 // ---------------------------------------------------------------------------
 
-export function MyPaymentHistoryRow({ teamId, feeId, currency }: MyPaymentHistoryRowProps) {
+export function MyPaymentHistoryRow({
+  teamId,
+  feeId,
+  assignmentId,
+  currency,
+}: MyPaymentHistoryRowProps) {
   const run = useRun();
 
   const decodedTeamId = Schema.decodeSync(Team.TeamId)(teamId);
@@ -77,7 +84,9 @@ export function MyPaymentHistoryRow({ teamId, feeId, currency }: MyPaymentHistor
     );
   }
 
-  const list: ReadonlyArray<PaymentView> = data ?? [];
+  const list: ReadonlyArray<PaymentView> = (data ?? []).filter(
+    (p) => assignmentId === undefined || p.feeAssignmentId === assignmentId,
+  );
 
   if (list.length === 0) {
     return (

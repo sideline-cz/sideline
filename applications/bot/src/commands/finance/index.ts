@@ -10,6 +10,7 @@ export const FinanceCommand = Ix.global(
     name: 'finance',
     description: m.bot_finance_command_description({}, { locale: 'en' }),
     description_localizations: { cs: m.bot_finance_command_description({}, { locale: 'cs' }) },
+    dm_permission: false,
   } as const,
   statusHandler,
 );

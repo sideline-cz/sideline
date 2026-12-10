@@ -257,3 +257,95 @@ export const insertBankTransaction = (
   );
 
 export type CreatedFee = Effect.Success<ReturnType<typeof createFeeAndAssignment>>['fee'];
+
+// ---------------------------------------------------------------------------
+// Linked payer ("joint account") — the shared fixture of `.dev-loop/plan.md` § Test
+// Specification. Team T; payer P (VS 111); linked member L (VS 222); outsider O (VS 333).
+// Fees: P owes 500 due D+20, L owes 300 due D+10, O owes 200 due D+15, with D 3 years out, so
+// no path that reads now() sees an overdue fee. `link: true` (the default) sets
+// L.paid_by_member_id = P by direct SQL; the Task 3 tests pass `link: false` and use setPaidBy.
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const payerGroupDueAt = (daysAfterD: number) =>
+  DateTime.makeUnsafe(Date.now() + (3 * 365 + daysAfterD) * DAY_MS);
+
+export const PAYER_VS = '111';
+export const LINKED_VS = '222';
+export const OUTSIDER_VS = '333';
+
+export const linkPayer = (memberId: TeamMember.TeamMemberId, payerId: TeamMember.TeamMemberId) =>
+  SqlClient.SqlClient.asEffect().pipe(
+    Effect.andThen(
+      (sql) => sql`UPDATE team_members SET paid_by_member_id = ${payerId} WHERE id = ${memberId}`,
+    ),
+  );
+
+/** CZK credit the way a treasurer's deposit makes it: the balance plus the deposit row that
+ *  explains it, so `assertCreditReconciles` stays meaningful. */
+export const giveCredit = (memberId: string, recordedByUserId: string, amountMinor: number) =>
+  SqlClient.SqlClient.asEffect().pipe(
+    Effect.andThen((sql) =>
+      sql`
+        INSERT INTO member_credit_accounts (team_member_id, currency, balance_minor)
+        VALUES (${memberId}::uuid, 'CZK', ${amountMinor})
+        ON CONFLICT (team_member_id, currency)
+          DO UPDATE SET balance_minor = member_credit_accounts.balance_minor + ${amountMinor}
+      `.pipe(
+        Effect.andThen(
+          sql`
+            INSERT INTO member_credit_deposits
+              (team_member_id, currency, amount_minor, method, paid_at, recorded_by_user_id)
+            VALUES (${memberId}::uuid, 'CZK', ${amountMinor}, 'cash', now(), ${recordedByUserId}::uuid)
+          `,
+        ),
+      ),
+    ),
+    Effect.asVoid,
+  );
+
+export const seedPayerGroup = (options: { readonly link?: boolean } = {}) =>
+  Effect.gen(function* () {
+    const treasurer = yield* createUser('pg-treasurer');
+    const team = yield* createTeam(nextDiscordId(), treasurer.id);
+    yield* setTeamTimezone(team.id, 'Europe/Prague');
+
+    const payerUser = yield* createUser('pg-payer');
+    const linkedUser = yield* createUser('pg-linked');
+    const outsiderUser = yield* createUser('pg-outsider');
+    const payer = yield* createTeamMember(team.id, payerUser.id);
+    const linked = yield* createTeamMember(team.id, linkedUser.id);
+    const outsider = yield* createTeamMember(team.id, outsiderUser.id);
+    yield* setMemberVariableSymbol(payer.id, PAYER_VS);
+    yield* setMemberVariableSymbol(linked.id, LINKED_VS);
+    yield* setMemberVariableSymbol(outsider.id, OUTSIDER_VS);
+
+    const payerFee = yield* createFeeAndAssignment(team.id, payer.id, 500, {
+      name: 'P fee',
+      dueAt: payerGroupDueAt(20),
+    });
+    const linkedFee = yield* createFeeAndAssignment(team.id, linked.id, 300, {
+      name: 'L fee',
+      dueAt: payerGroupDueAt(10),
+    });
+    const outsiderFee = yield* createFeeAndAssignment(team.id, outsider.id, 200, {
+      name: 'O fee',
+      dueAt: payerGroupDueAt(15),
+    });
+
+    if (options.link ?? true) yield* linkPayer(linked.id, payer.id);
+
+    return {
+      team,
+      treasurerId: treasurer.id,
+      payer,
+      linked,
+      outsider,
+      payerUser,
+      linkedUser,
+      outsiderUser,
+      payerFee,
+      linkedFee,
+      outsiderFee,
+    };
+  });

@@ -85,7 +85,7 @@ Below the table, a **Seasons** chart compares your seasons side by side, with on
 
 Instead of recording a payment fee-by-fee, treasurers can settle everything a member owes in one action from the **Overview** tab's summary table (requires `finance:record_payments`).
 
-Click **Settle** on a member's row to open the settle dialog. It shows every outstanding fee for that member in that currency, oldest due date first, and how much is still owed after any existing credit is applied automatically. Enter the amount received, choose a method and date (same fields as [recording a single payment](#fee-management-page)), and submit:
+Click **Settle** on a member's row to open the settle dialog. It shows every outstanding fee for that member in that currency, oldest due date first, and how much is still owed after any existing credit is applied automatically. Enter the amount received, choose a method and date (same fields as [recording a single payment](#fee-management-page)), and submit: If the member is a payer, the dialog covers the fees of everyone they pay for and a line says "Includes fees of: ...".
 
 - If the amount exactly covers what's owed, every listed fee is marked paid.
 - If it's less, fees are paid off oldest-first and the remainder stays outstanding — the dialog tells you up front which fee will only be partially covered.
@@ -118,6 +118,32 @@ When you click **Assign members**, the dialog first lists the members who alread
 ### Finances on a member's profile
 
 A member's profile page has a **Finances** section with the same fees, totals and credit that the member sees under **My payments**. The QR codes, the top-up code and the payment history appear only on the member's own **My payments** page. Only the member, people with `finance:view` (Admin, Captain and Treasurer by default) and people with `member:edit` (coaches) can see this section.
+
+### Letting one member pay for another
+
+A parent can pay for a child, or one member can pay for a teammate. You link the two on the member's profile. The member whose fees are paid is the **linked member**. The member who pays is the **payer**.
+
+<Steps>
+
+1. Open **Team → Members** and click the linked member.
+2. In the **Finances** section, find the **Paid by** row and click **Set payer**.
+3. Pick the payer and click **Save**. Click **Remove** to unlink them again.
+
+</Steps>
+
+You need the **manage fees** permission (`finance:manage_fees`, Admin and Treasurer by default) to change a payer. Everyone who can see the Finances section sees who pays. On the payer's profile, an **Also pays for** row lists the linked members.
+
+Rules:
+
+- A payer cannot have a payer, and a linked member cannot pay for others. Sideline shows an error if you try.
+- The payer must be an active member of the same team.
+- The link clears on its own when either member is deactivated.
+
+A payment on the payer's variable symbol pays the fees of the whole group, oldest due date first. If the payment is larger than everything owed, the rest becomes credit on the payer. A linked member's own variable symbol still pays only her own fees.
+
+<Aside type="note" title="Training fees pause automatic credit">
+  While a linked member has an open training fee, the payer's credit is not applied automatically until the month ends. **Settle** still works during that time.
+</Aside>
 
 ### Splitting an assignment into installments
 
@@ -621,6 +647,8 @@ If your club has connected a bank account and you have a variable symbol, a **"T
 
 If you hold [credit](#settling-a-members-balance-and-paying-in-advance) in any currency, a line above the KPI cards shows the balance — one line per currency. That credit is applied automatically the next time a treasurer settles your balance, so you don't need to do anything with it yourself.
 
+If you pay for other members, or someone pays for you, this page shows the fees of the whole group. A line under the title says who pays. The **Top up your credit** card uses the payer's variable symbol for both people, and the per-fee QR icon is hidden because one payment pays all fees, oldest first. Each fee row shows the member's name above the fee name, and the payment history covers the whole group.
+
 ### Four KPI cards
 
 | Card | What it shows |
@@ -667,6 +695,8 @@ The embed colour tells you at a glance where you stand:
 
 Each outstanding fee appears as a field showing the fee name, amount still owed, and due date. Overdue items also show how many days past due they are.
 
+If you [pay for other members](#letting-one-member-pay-for-another), or someone pays for you, the embed lists the fees of the whole group, oldest due date first. Each fee starts with the member's name, and a line shows who pays. One QR code covers the combined total and uses the payer's variable symbol. If the list is very long, it shows the first 24 fees and "…and N more". `/finance` works only in a server channel, not in a direct message.
+
 <Aside type="caution" title="No access? Check with your captain">
   If `/finance status` tells you "not a member", your captain needs to make sure your Sideline profile is linked to your Discord account. If you have no fees assigned at all, the bot shows the green all-clear embed.
 </Aside>
@@ -684,7 +714,7 @@ Sideline automatically sends you a Discord DM when a fee is assigned to you and 
 | 10 days overdue | "Payment overdue" (red embed) |
 | 21 days overdue | "Payment overdue" (red embed) |
 
-Each DM shows the fee name, total amount, how much is still outstanding, and the due date. If your club has a connected bank account and you have a variable symbol, the DM also includes your [payment QR code](#payment-qr-codes) and a "Moje platby" button linking straight to your My Payments page. Reminders stop automatically once the assignment is marked paid or waived, or once the fee itself is archived.
+In a payer group the DM has no QR code, because one fee's code on a shared variable symbol would not pay that fee. Each DM shows the fee name, total amount, how much is still outstanding, and the due date. If your club has a connected bank account and you have a variable symbol, the DM also includes your [payment QR code](#payment-qr-codes) and a "Moje platby" button linking straight to your My Payments page. Reminders stop automatically once the assignment is marked paid or waived, or once the fee itself is archived.
 
 <Aside type="note" title="Reminders require Discord DMs">
 Reminders are sent as Discord direct messages. If you have DMs from server members disabled in your Discord privacy settings, you will not receive them. Check **User Settings → Privacy & Safety → Allow direct messages from server members** if you are not getting reminders you expect.

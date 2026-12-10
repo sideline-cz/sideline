@@ -13,6 +13,7 @@ import {
 import { createFileRoute, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { Effect, Option, Schema } from 'effect';
 import React from 'react';
+import { MemberPayerRow } from '~/components/organisms/MemberPayerRow';
 import { MyPaymentsPage } from '~/components/pages/MyPaymentsPage';
 import type { PlayerEditValues } from '~/components/pages/PlayerDetailPage';
 import { PlayerDetailPage } from '~/components/pages/PlayerDetailPage';
@@ -41,6 +42,7 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/members/$me
             const canEdit = myPermissions.includes('member:edit');
             const canViewRosters = myPermissions.includes('roster:view');
             const canManageGroups = myPermissions.includes('group:manage');
+            const canManageFees = myPermissions.includes('finance:manage_fees');
             return Effect.all({
               player: api.roster.getMember({ params: { teamId, memberId } }),
               myTeams: Effect.succeed(myTeams),
@@ -81,6 +83,25 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/members/$me
               financeStatus: api.finance
                 .memberStatus({ params: { teamId, memberId } })
                 .pipe(Effect.catch(() => Effect.succeed(null))),
+              // Linked payer. A failure only hides the "Paid by" rows.
+              payerGroup: api.finance
+                .getPayerGroup({ params: { teamId }, query: { memberId: Option.some(memberId) } })
+                .pipe(
+                  Effect.tapError((e) => Effect.logWarning('Failed to load payer group', e)),
+                  Effect.catch(() => Effect.succeed(null)),
+                ),
+              payerCandidates: canManageFees
+                ? api.roster.listMembers({ params: { teamId } }).pipe(
+                    Effect.map((roster) =>
+                      roster
+                        .filter((m) => m.active && m.memberId !== memberId)
+                        .map((m) => ({ value: m.memberId, label: m.displayName })),
+                    ),
+                    Effect.tapError((e) => Effect.logWarning('Failed to load payer candidates', e)),
+                    Effect.catch(() => Effect.succeed([])),
+                  )
+                : Effect.succeed([]),
+              canManageFees: Effect.succeed(canManageFees),
             }).pipe(
               // listLogs succeeds for every member:view holder, so it cannot tell "own profile"
               Effect.map((data) => ({
@@ -120,6 +141,9 @@ function MemberDetailRoute() {
     memberGroups,
     isOwnProfile,
     financeStatus,
+    payerGroup,
+    payerCandidates,
+    canManageFees,
   } = Route.useLoaderData();
   const { season } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -463,7 +487,19 @@ function MemberDetailRoute() {
       teamId={teamIdRaw}
       finance={
         financeStatus === null ? undefined : (
-          <MyPaymentsPage teamId={teamIdRaw} myStatus={financeStatus} readOnly />
+          <>
+            {payerGroup !== null && (
+              <MemberPayerRow
+                teamId={teamIdRaw}
+                memberId={memberIdRaw}
+                payerGroup={payerGroup}
+                canManage={canManageFees}
+                candidates={payerCandidates}
+                onRefresh={handleRefresh}
+              />
+            )}
+            <MyPaymentsPage teamId={teamIdRaw} myStatus={financeStatus} readOnly />
+          </>
         )
       }
       player={player}

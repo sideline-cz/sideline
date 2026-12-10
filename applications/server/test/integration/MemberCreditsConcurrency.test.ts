@@ -47,8 +47,11 @@ import {
   createTeam,
   createTeamMember,
   createUser,
+  enableBankSync,
   insertBankTransaction,
+  LINKED_VS,
   nextDiscordId,
+  seedPayerGroup,
 } from './bankSyncFixtures.js';
 import { assertCreditReconciles } from './creditReconciliation.js';
 import { cleanDatabase, secondTestPgClient, TestPgClient } from './helpers.js';
@@ -632,6 +635,71 @@ describe('MemberCreditsRepository — concurrency (5.4-5.8)', () => {
           expect(settleResult._tag).toBe('Success');
           expect(voidResult._tag).toBe('Success');
           void firstAssignment;
+
+          yield* assertCreditReconciles();
+        }),
+      ),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  // Linked payer (`.dev-loop/plan.md` Task 4 #9). A REGRESSION GUARD, not failing-first: the
+  // parked settle already holds every lock it will take (P's account, then the GROUP's
+  // fee_assignments in one ordered statement), so the matcher on L's VS simply waits behind it
+  // (root AGENTS.md line 63). It fails today only because settle(P) does not yet lock the group
+  // and so rejects the group total (SettlementStale).
+  it.effect('5.10 group settle(P) × bank matcher on the linked VS does not deadlock', () =>
+    Effect.scoped(
+      TestClock.withLive(
+        Effect.gen(function* () {
+          const { team, treasurerId, payer } = yield* seedPayerGroup();
+          yield* enableBankSync(team.id, treasurerId as never, { autoCreditEnabled: true });
+
+          const reached = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const creditsA = yield* makeMemberCreditsRepository({
+            afterAssignmentLock: Deferred.succeed(reached, undefined).pipe(
+              Effect.asVoid,
+              Effect.andThen(Deferred.await(release)),
+            ),
+          });
+          const sql2 = yield* secondTestPgClient;
+          const matcherB = yield* makeMatcher().pipe(
+            Effect.provideService(SqlClient.SqlClient, sql2),
+          );
+          const txId = yield* insertBankTransaction(team.id, {
+            fioMovementId: 510,
+            bookedOn: '2026-03-10',
+            amountMinor: 300,
+            variableSymbol: LINKED_VS,
+          });
+
+          const fiberSettle = yield* Effect.forkChild(
+            Effect.result(
+              creditsA.settle(
+                settleInput({
+                  teamId: team.id,
+                  teamMemberId: payer.id,
+                  recordedByUserId: treasurerId,
+                  amountMinor: 800,
+                  expectedOutstandingMinor: 800,
+                  expectedCreditMinor: 0,
+                }),
+              ),
+            ),
+          );
+          yield* Deferred.await(reached);
+          const fiberMatch = yield* Effect.forkChild(
+            Effect.result(matcherB.matchOne(txId as never)),
+          );
+          yield* Effect.sleep('200 millis');
+          yield* Deferred.succeed(release, undefined);
+
+          const settleResult = yield* Fiber.join(fiberSettle);
+          const matchResult = yield* Fiber.join(fiberMatch);
+          noDeadlock(settleResult as never);
+          noDeadlock(matchResult as never);
+          expect(settleResult._tag).toBe('Success');
+          expect(matchResult._tag).toBe('Success');
 
           yield* assertCreditReconciles();
         }),

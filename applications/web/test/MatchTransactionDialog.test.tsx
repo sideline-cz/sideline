@@ -63,6 +63,7 @@ const candidate = (assignmentId: string, feeName: string, outstandingMinor: numb
   currency: 'CZK',
   outstandingMinor,
   effectiveDueAt: null,
+  memberName: null,
 });
 
 // 4 500,00 Kč — more than any single child's outstanding fee.
