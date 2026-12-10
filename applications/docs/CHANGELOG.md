@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.0
+
+### 🚀 Features
+- linked payer — one member pays another member's fees (#864)
+
 ## 0.32.0
 
 ### 🚀 Features
