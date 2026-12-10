@@ -305,6 +305,8 @@ export const EXPORT_MANIFEST: ReadonlyArray<ExportedTable> = [
   own('member_credit_accounts', 'team_members', ['team_member_id'], financial),
   own('member_credit_deposits', 'team_members', ['team_member_id'], financial),
   own('member_roles', 'team_members', ['team_member_id'], pseudonymised),
+  // Linked payer: payments a payer made on a linked member's fees name the payer, so they are in
+  // the payer's export, not the linked member's. Deliberate: they are the payer's financial data.
   own('payments', 'team_members', ['team_member_id'], financial),
   skip(
     'personal_event_channels',
@@ -326,6 +328,22 @@ export const EXPORT_MANIFEST: ReadonlyArray<ExportedTable> = [
   own('poll_votes', 'team_members', ['team_member_id'], pseudonymised),
   own('polls', 'team_members', ['created_by'], authorship),
   own('roster_members', 'team_members', ['team_member_id'], pseudonymised),
+  skip(
+    'team_members',
+    'team_members',
+    ['paid_by_member_id'],
+    'Rows matched by this link are OTHER members — the members this person pays for (linked ' +
+      'payer). Exporting them would leak their data. The person’s own row, with their own ' +
+      'payer link, is exported through the user_id relationship.',
+    {
+      kind: 'keep',
+      reason:
+        'A same-team composite FK (ON DELETE SET NULL (paid_by_member_id)). team_members ' +
+        'rows are pseudonymised, never deleted, ' +
+        'so a link to an erased payer stays until the deactivation cascade clears it (the ' +
+        'Discord leave). Until then the linked members read the pseudonymised payer name.',
+    },
+  ),
   own('team_challenge_completions', 'team_members', ['member_id'], pseudonymised),
   own('team_challenges', 'team_members', ['created_by'], authorship),
   own('training_game_participants', 'team_members', ['team_member_id'], pseudonymised),

@@ -34,6 +34,7 @@ import {
 } from '~/components/ui/dialog';
 import { formatLocalDate } from '~/lib/datetime.js';
 import { formatMoney } from '~/lib/finance/formatMoney.js';
+import { linkedRowsOf, settleCandidatesFor } from '~/lib/finance/settleCandidates.js';
 import { ApiClient, ClientError, NotFound, useRun, warnAndCatchAll } from '~/lib/runtime';
 import { tr } from '~/lib/translations.js';
 
@@ -135,6 +136,7 @@ export const Route = createFileRoute('/(authenticated)/teams/$teamId/finances')(
       partialCount: r.partialCount,
       paidCount: r.paidCount,
       creditMinor: r.creditMinor,
+      paidByMemberId: Option.getOrNull(r.paidByMemberId),
     }));
 
     return {
@@ -254,27 +256,17 @@ function FinancesRoute() {
     assignmentId: Schema.decodeSync(FeeAssignment.FeeAssignmentId)(a.assignmentId),
   });
 
-  // Outstanding (pending | partial | overdue) assignments for the row's (member, currency) —
-  // the same candidate set `MemberCreditsRepository.settle` locks server-side. Waived/paid
-  // assignments in other currencies are excluded by construction (every row is scoped to one).
-  const settleCandidates: ReadonlyArray<SettleAssignmentCandidate> = React.useMemo(() => {
-    if (!activeSettleRow) return [];
-    return assignments
-      .filter(
-        (a) =>
-          a.teamMemberId === activeSettleRow.teamMemberId &&
-          a.currency === activeSettleRow.currency &&
-          (a.status === 'pending' || a.status === 'partial' || a.status === 'overdue'),
-      )
-      .map((a) => ({
-        assignmentId: a.assignmentId,
-        feeId: a.feeId,
-        feeName: a.feeName,
-        dueMinor: a.dueMinor,
-        paidMinor: a.paidMinor,
-        effectiveDueAt: a.effectiveDueAt,
-      }));
-  }, [assignments, activeSettleRow]);
+  // Outstanding (pending | partial | overdue) assignments for the row's payer group and currency —
+  // the same candidate set `MemberCreditsRepository.settle` locks server-side.
+  const settleCandidates: ReadonlyArray<SettleAssignmentCandidate> = React.useMemo(
+    () => (activeSettleRow ? settleCandidatesFor(rows, assignments, activeSettleRow) : []),
+    [rows, assignments, activeSettleRow],
+  );
+  const settleIncludesFeesOf = activeSettleRow
+    ? linkedRowsOf(rows, activeSettleRow)
+        .filter((r) => r.overdueCount + r.pendingCount > 0)
+        .map((r) => r.memberName ?? '—')
+    : [];
 
   const handleSettleSubmit = async (req: FinanceApi.CreateSettlementRequest) => {
     if (!activeSettleRow) return;
@@ -498,6 +490,7 @@ function FinancesRoute() {
         currency={activeSettleRow?.currency ?? 'CZK'}
         creditMinor={activeSettleRow?.creditMinor ?? 0}
         assignments={settleCandidates}
+        includesFeesOf={settleIncludesFeesOf}
         submitting={settling}
         onSubmit={handleSettleSubmit}
         onCancel={() => setSettleRow(null)}

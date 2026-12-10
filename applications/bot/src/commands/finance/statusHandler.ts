@@ -69,6 +69,7 @@ export const statusHandler = Interaction.asEffect().pipe(
                 paidMinor: a.paid_minor,
                 status: a.status,
                 effectiveDueAt: Option.getOrNull(a.effective_due_at),
+                memberName: a.member_name,
               })),
             );
             const qr = Option.fromNullishOr(result.qr);
@@ -84,6 +85,7 @@ export const statusHandler = Interaction.asEffect().pipe(
                   spayd: q.spayd,
                   imageUrl: `attachment://${q.filename}`,
                 })),
+                group: { payerName: result.payer_name, paysFor: result.pays_for },
                 locale,
               }),
               files: Option.map(attachment, ({ file }) => [file]),

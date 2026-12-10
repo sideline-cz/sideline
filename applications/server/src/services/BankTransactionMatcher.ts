@@ -7,6 +7,9 @@
  * **Lock order, always: `payments` (by id ASC) -> `bank_transactions` (by id) ->
  * `fee_assignments` (by id ASC).** (D10c)
  *
+ * Linked payer: the candidate reads cover the resolved member's PAYER GROUP (`payerGroup.ts`).
+ * Rows written by auto-credit name the resolved member; auto-match rows name the fee owner.
+ *
  * This service deliberately does NOT depend on the ambient `BankTransactionsRepository` /
  * `PaymentsRepository.insert` for its OWN reads/writes inside `matchOne` — every query must run
  * on the SAME connection that holds this call's row locks (proven by test 139: two matchers
@@ -28,6 +31,7 @@ import { SqlClient } from 'effect/unstable/sql';
 import type { SqlError } from 'effect/unstable/sql/SqlError';
 import { catchSqlErrors } from '~/repositories/catchSqlErrors.js';
 import { PaymentsRepository } from '~/repositories/PaymentsRepository.js';
+import { payerGroupMembers } from '~/repositories/payerGroup.js';
 import {
   decide,
   type MatchCandidate,
@@ -149,15 +153,18 @@ export const make = (options: BankTransactionMatcherOptions = {}) =>
       // Reads
       // ---------------------------------------------------------------------
 
+      // Linked payer: candidates span the PAYER GROUP of the VS-resolved member (payerGroup.ts).
+      // The payer's VS pays the group; a linked member's own VS still resolves to {L} only.
       const fetchCandidates = (memberId: string) =>
         sql<CandidateRow>`
           SELECT v.assignment_id::text AS assignment_id, v.currency,
                  (v.due_minor - v.paid_minor)::text AS outstanding_minor, v.effective_due_at
-          FROM fee_assignment_status_v v
+          FROM (SELECT ${memberId}::uuid AS id) payer
+         CROSS JOIN LATERAL ${sql.unsafe(payerGroupMembers('payer.id'))} g
+          JOIN fee_assignment_status_v v ON v.team_member_id = g.id
           JOIN fee_assignments fa ON fa.id = v.assignment_id
           JOIN fees f ON f.id = fa.fee_id
-          WHERE v.team_member_id = ${memberId}::uuid
-            AND v.status IN ('pending', 'partial', 'overdue')
+          WHERE v.status IN ('pending', 'partial', 'overdue')
             AND f.archived_at IS NULL
           ORDER BY v.effective_due_at ASC NULLS LAST, v.assignment_id ASC
         `.pipe(
@@ -369,7 +376,9 @@ export const make = (options: BankTransactionMatcherOptions = {}) =>
 
       /** Locked, currency-filtered, base-table twin of `fetchCandidates` (a view row cannot be
        * locked). Deliberately the SAME predicate as `MemberCreditsRepository.settle`'s
-       * `lockAssignments`, so both money paths see exactly the same candidate set. */
+       * `lockAssignments`, so both money paths see exactly the same candidate set — the payer
+       * group of the member, in ONE statement ordered by fa.id. The payment rows and the deposit
+       * still name ONE member (the resolved one), so unmatch's account hoist stays one row. */
       const lockCreditCandidates = (tx: TxRow, memberId: string) =>
         sql<{
           readonly id: string;
@@ -382,10 +391,11 @@ export const make = (options: BankTransactionMatcherOptions = {}) =>
           SELECT fa.id::text AS id, fa.fee_id::text AS fee_id, f.name AS fee_name,
                  fa.amount_minor::text AS amount_minor, fa.paid_minor::text AS paid_minor,
                  COALESCE(fa.due_at, f.due_at) AS effective_due_at
-            FROM fee_assignments fa
+            FROM (SELECT ${memberId}::uuid AS id) payer
+           CROSS JOIN LATERAL ${sql.unsafe(payerGroupMembers('payer.id'))} g
+            JOIN fee_assignments fa ON fa.team_member_id = g.id
             JOIN fees f ON f.id = fa.fee_id
-           WHERE fa.team_member_id = ${memberId}::uuid
-             AND f.team_id         = ${tx.team_id}::uuid
+           WHERE f.team_id         = ${tx.team_id}::uuid
              AND f.currency        = ${tx.currency}
              AND f.archived_at IS NULL
              AND fa.stored_status  = 'active'

@@ -48,7 +48,8 @@ const defaultModeFor = (reason: BankTransaction.BankTransactionMatchReason | nul
 };
 
 /** Split rows outlive the member picker, so every row carries its own label instead of resolving
- * through whichever member's `candidates` happen to be loaded. */
+ * through whichever member's `candidates` happen to be loaded. Candidates of a payer group carry
+ * their owner's name, which wins over the resolved member's. */
 const labelsFor = (
   candidates: ReadonlyArray<BankSyncApi.BankTransactionCandidateAssignment>,
   memberLabel: string | null,
@@ -56,7 +57,13 @@ const labelsFor = (
   Object.fromEntries(
     candidates.map((c) => [
       c.assignmentId,
-      memberLabel === null ? c.feeName : `${memberLabel} · ${c.feeName}`,
+      Option.match(
+        Option.orElse(c.memberName, () => Option.fromNullOr(memberLabel)),
+        {
+          onNone: () => c.feeName,
+          onSome: (name) => `${name} · ${c.feeName}`,
+        },
+      ),
     ]),
   );
 
@@ -218,6 +225,7 @@ export function MatchTransactionDialog({
                 currency: a.currency,
                 outstandingMinor: (a.dueMinor - a.paidMinor) as typeof a.dueMinor,
                 effectiveDueAt: a.effectiveDueAt,
+                memberName: Option.none(),
               }),
           ),
       ),
@@ -238,6 +246,9 @@ export function MatchTransactionDialog({
   // The override wins once a member is picked; otherwise the VS-resolved candidates stand.
   const candidates: ReadonlyArray<BankSyncApi.BankTransactionCandidateAssignment> =
     memberCandidates ?? detail?.candidateAssignments ?? [];
+  // A payer group's candidates span several members; only then does the fee need its owner.
+  const candidatesSpanMembers =
+    new Set(candidates.flatMap((c) => Option.toArray(c.memberName))).size > 1;
 
   const selectedCandidate = candidates.find((c) => c.assignmentId === selectedAssignmentId);
   const txAmountMinor = detail ? Math.abs(Number(detail.amountMinor)) : 0;
@@ -489,7 +500,12 @@ export function MatchTransactionDialog({
                     {candidates.map((c) => (
                       <option key={c.assignmentId} value={c.assignmentId}>
                         {tr('bank_resolve_feeOption', {
-                          fee: c.feeName,
+                          fee: candidatesSpanMembers
+                            ? Option.match(c.memberName, {
+                                onNone: () => c.feeName,
+                                onSome: (name) => `${name} · ${c.feeName}`,
+                              })
+                            : c.feeName,
                           remaining: formatMoney(c.outstandingMinor, c.currency, 'en'),
                         })}
                       </option>

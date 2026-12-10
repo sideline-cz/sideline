@@ -227,6 +227,26 @@ describe('MyPaymentHistoryRow', () => {
     });
   });
 
+  it("assignmentId → shows only that assignment's payments (a payer group holds the fee twice)", async () => {
+    const payments = [
+      makePayment('own', { amountMinor: 1000 }),
+      makePayment('other', { amountMinor: 7000 }),
+    ];
+    apiCallSpy.mockResolvedValueOnce(Option.some(payments));
+
+    withQueryClient(
+      <MyPaymentHistoryRow
+        teamId={TEAM_ID}
+        feeId={FEE_ID}
+        assignmentId='assignment-own'
+        currency='CZK'
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText(/10 CZK/)).not.toBeNull());
+    expect(screen.queryByText(/70 CZK/)).toBeNull();
+  });
+
   it('empty list → empty state copy shown', async () => {
     apiCallSpy.mockResolvedValueOnce(Option.some([]));
 

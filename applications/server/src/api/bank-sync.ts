@@ -57,6 +57,7 @@ import { toRosterPlayer } from '~/api/roster.js';
 import { BankSyncConfigRepository } from '~/repositories/BankSyncConfigRepository.js';
 import { BankTransactionsRepository } from '~/repositories/BankTransactionsRepository.js';
 import { catchSqlErrors } from '~/repositories/catchSqlErrors.js';
+import { inGroupSql, payerGroupMembers } from '~/repositories/payerGroup.js';
 import type { RosterEntry } from '~/repositories/TeamMembersRepository.js';
 import { TeamMembersRepository } from '~/repositories/TeamMembersRepository.js';
 import { renderBankStatementPdf, resolveMatchStateLabel } from '~/services/BankStatementPdf.js';
@@ -359,17 +360,24 @@ export const BankSyncApiLive = HttpApiBuilder.group(Api, 'bankSync', (handlers) 
         readonly currency: string;
         readonly outstanding_minor: string;
         readonly effective_due_at: Date | null;
+        readonly member_name: string | null;
       }
 
+      // Linked payer: candidates span the PAYER GROUP of the resolved member (payerGroup.ts), the
+      // same set the matcher reads, so member_name tells the treasurer whose fee each one is.
       const fetchCandidateAssignments = (memberId: string) =>
         sql<CandidateRow>`
           SELECT v.assignment_id::text AS assignment_id, v.fee_id::text AS fee_id, v.fee_name,
                  v.currency, (v.due_minor - v.paid_minor)::text AS outstanding_minor,
-                 v.effective_due_at
-          FROM fee_assignment_status_v v
+                 v.effective_due_at,
+                 COALESCE(u.name, u.discord_display_name, u.discord_nickname, u.username) AS member_name
+          FROM (SELECT ${memberId}::uuid AS id) payer
+          CROSS JOIN LATERAL ${sql.unsafe(payerGroupMembers('payer.id'))} g
+          JOIN fee_assignment_status_v v ON v.team_member_id = g.id
           JOIN fees f ON f.id = v.fee_id
-          WHERE v.team_member_id = ${memberId}::uuid
-            AND v.status IN ('pending', 'partial', 'overdue')
+          JOIN team_members tm ON tm.id = g.id
+          LEFT JOIN users u ON u.id = tm.user_id
+          WHERE v.status IN ('pending', 'partial', 'overdue')
             AND f.archived_at IS NULL
           ORDER BY v.effective_due_at ASC NULLS LAST, v.assignment_id ASC
         `;
@@ -645,6 +653,7 @@ export const BankSyncApiLive = HttpApiBuilder.group(Api, 'bankSync', (handlers) 
                       effectiveDueAt: Option.fromNullishOr(c.effective_due_at).pipe(
                         Option.map((d) => DateTime.makeUnsafe(d)),
                       ),
+                      memberName: Option.fromNullishOr(c.member_name),
                     }),
                 ),
                 matchedPayments: matchedPayments.map(
@@ -1566,8 +1575,11 @@ export const BankSyncApiLive = HttpApiBuilder.group(Api, 'bankSync', (handlers) 
               ),
               Effect.bind('configOpt', () => configRepo.findByTeam(teamId)),
               Effect.bind('memberRows', ({ currentUser }) =>
+                // Linked payer: the VS of the caller's ROOT (the payer when linked), so a linked
+                // member's top-up code pays into the group.
                 sql<{ readonly variable_symbol: string | null }>`
-                  SELECT tm.variable_symbol FROM team_members tm
+                  SELECT p.variable_symbol FROM team_members tm
+                  JOIN team_members p ON p.id = COALESCE(tm.paid_by_member_id, tm.id)
                   WHERE tm.team_id = ${teamId} AND tm.user_id = ${currentUser.id}
                 `.pipe(catchSqlErrors),
               ),
@@ -1666,10 +1678,12 @@ export const BankSyncApiLive = HttpApiBuilder.group(Api, 'bankSync', (handlers) 
                   readonly paid_minor: string;
                   readonly currency: string;
                   readonly fee_name: string;
+                  readonly in_group: boolean;
                 }>`
                   SELECT fa.team_member_id::text AS member_id, tm.user_id::text AS team_member_user_id,
                          tm.variable_symbol, fa.amount_minor::text, fa.paid_minor::text,
-                         f.currency, f.name AS fee_name
+                         f.currency, f.name AS fee_name,
+                         ${sql.unsafe(inGroupSql('tm'))} AS in_group
                   FROM fee_assignments fa
                   JOIN fees f ON f.id = fa.fee_id
                   JOIN team_members tm ON tm.id = fa.team_member_id
@@ -1690,6 +1704,9 @@ export const BankSyncApiLive = HttpApiBuilder.group(Api, 'bankSync', (handlers) 
                 ),
               ),
               Effect.bind('spayd', ({ config, row }) => {
+                // Linked payer (D10): no per-fee QR inside a group — the only QR there is the
+                // combined one on the payer's VS. Same "no QR" outcome as an unconfigured team.
+                if (row.in_group) return Effect.fail(notConfigured);
                 const computedIban = Option.flatMap(config.account_number, (accountNumber) =>
                   Option.flatMap(config.bank_code, (bankCode) =>
                     CzIban.buildCzIban({

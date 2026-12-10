@@ -20,7 +20,10 @@ import React from 'react';
 import { EventLocation } from '~/components/atoms/EventLocation.js';
 import { DashboardCustomizer } from '~/components/organisms/DashboardCustomizer.js';
 import { DiscordConnectCard } from '~/components/organisms/DiscordConnectCard.js';
-import type { MyFinanceStatus } from '~/components/organisms/OutstandingPaymentsBanner.js';
+import type {
+  MyFinanceStatus,
+  PayerGroup,
+} from '~/components/organisms/OutstandingPaymentsBanner.js';
 import { OutstandingPaymentsBanner } from '~/components/organisms/OutstandingPaymentsBanner.js';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
@@ -49,6 +52,7 @@ interface TeamDetailPageProps {
   team?: Auth.UserTeam;
   dashboard: DashboardApi.DashboardResponse | undefined;
   myStatus?: ReadonlyArray<MyFinanceStatus>;
+  payerGroup?: PayerGroup | null;
   layout?: DashboardLayoutApi.DashboardLayout;
   onSaveLayout?: (widgets: DashboardLayoutApi.DashboardWidget[]) => Promise<void>;
 }
@@ -525,6 +529,7 @@ export function TeamDetailPage({
   team,
   dashboard,
   myStatus = [],
+  payerGroup = null,
   layout,
   onSaveLayout,
 }: TeamDetailPageProps) {
@@ -563,7 +568,12 @@ export function TeamDetailPage({
       />
     ) : null,
     outstandingPayments: hasOutstandingPayments ? (
-      <OutstandingPaymentsBanner key='outstandingPayments' teamId={teamId} groups={myStatus} />
+      <OutstandingPaymentsBanner
+        key='outstandingPayments'
+        teamId={teamId}
+        groups={myStatus}
+        payerGroup={payerGroup}
+      />
     ) : null,
     stats: <StatCards key='stats' activitySummary={activitySummary} />,
     upcomingEvents: (

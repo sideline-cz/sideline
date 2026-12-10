@@ -238,3 +238,23 @@ describe('OutstandingPaymentsBanner', () => {
     expect(secondRowStatus).toBe('pending');
   });
 });
+
+// Linked payer (`.dev-loop/plan.md` Task 10 step 9). `myStatus` now returns the whole group, so
+// in a group each fee is prefixed with "{member} · " — the payer must not read a linked member's
+// fee as their own. TDD: fails until the banner takes `payerGroup`.
+describe('OutstandingPaymentsBanner — payer group', () => {
+  it('in a group, each fee reads "{member} · {fee}"', () => {
+    const group = makeGroup('CZK', [makeAssignment('a1', 'pending')], 5000);
+    const { container } = render(
+      <OutstandingPaymentsBanner
+        teamId={TEAM_ID}
+        groups={[group]}
+        payerGroup={
+          { payer: Option.none(), paysFor: [{ memberId: 'm-l', name: 'Alice' }] } as never
+        }
+      />,
+    );
+
+    expect(container.textContent).toContain('Alice · Fee a1');
+  });
+});

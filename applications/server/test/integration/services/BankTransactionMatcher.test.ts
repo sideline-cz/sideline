@@ -44,6 +44,8 @@ import {
   enableBankSync,
   insertBankTransaction,
   nextDiscordId,
+  PAYER_VS,
+  seedPayerGroup,
   setMemberVariableSymbol,
   setTeamTimezone,
 } from '../bankSyncFixtures.js';
@@ -106,6 +108,28 @@ const matchStateFor = (txId: string) =>
 // ---------------------------------------------------------------------------
 
 describe('BankTransactionMatcher — decision table against real data (127-134)', () => {
+  // Linked payer (`.dev-loop/plan.md` Task 5 #4). Auto-credit off. The payer's VS resolves P,
+  // and P's candidates are the GROUP's fees, so a 300 transfer is an exact single match on L's
+  // 300 fee. TDD: fails (queues as an underpayment of P's 500) until `fetchCandidates` /
+  // the lock read use the payer group.
+  it.effect("case A on a linked fee — the payer's VS auto-matches the linked member's fee", () =>
+    Effect.gen(function* () {
+      const { team, treasurerId, payerFee, linkedFee } = yield* seedPayerGroup();
+      yield* enableBankSync(team.id, treasurerId);
+      const txId = yield* insertBankTransaction(team.id, {
+        fioMovementId: 4001,
+        bookedOn: '2026-03-10',
+        amountMinor: 300,
+        variableSymbol: PAYER_VS,
+      });
+
+      const matcher = yield* BankTransactionMatcher.asEffect();
+      expect((yield* matcher.matchOne(txId as never))._tag).toBe('AutoMatched');
+      expect(yield* paidMinorFor(linkedFee.assignment.id)).toBe(300);
+      expect(yield* paidMinorFor(payerFee.assignment.id)).toBe(0);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('case A — single exact candidate auto-matches, paid_minor updates via trigger', () =>
     Effect.gen(function* () {
       const { team, assignment } = yield* seedTeamAndMember('12345', 1500);

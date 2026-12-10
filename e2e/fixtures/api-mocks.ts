@@ -730,6 +730,7 @@ async function setupApiMocks(page: Page) {
             partialCount: 0,
             paidCount: 0,
             creditMinor: 0,
+            paidByMemberId: null,
           },
           {
             teamMemberId: 'test-member-00000002',
@@ -742,6 +743,7 @@ async function setupApiMocks(page: Page) {
             partialCount: 0,
             paidCount: 0,
             creditMinor: 30000,
+            paidByMemberId: null,
           },
         ]),
       });

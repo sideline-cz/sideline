@@ -448,6 +448,7 @@ const MockPaymentsRepositoryLayer = Layer.succeed(PaymentsRepository, {
     teamId: Team.TeamId,
     filters: {
       memberId?: Option.Option<TeamMember.TeamMemberId>;
+      payerGroupOf?: Option.Option<TeamMember.TeamMemberId>;
       feeId?: Option.Option<Fee.FeeId>;
       from?: Option.Option<unknown>;
       to?: Option.Option<unknown>;
@@ -455,6 +456,7 @@ const MockPaymentsRepositoryLayer = Layer.succeed(PaymentsRepository, {
     },
   ) => {
     const memberId = filters.memberId ?? Option.none<TeamMember.TeamMemberId>();
+    const payerGroupOf = filters.payerGroupOf ?? Option.none<TeamMember.TeamMemberId>();
     const feeId = filters.feeId ?? Option.none<Fee.FeeId>();
     const includeVoided = filters.includeVoided ?? false;
 
@@ -467,6 +469,12 @@ const MockPaymentsRepositoryLayer = Layer.succeed(PaymentsRepository, {
 
       // memberId filter
       if (Option.isSome(memberId) && payment.team_member_id !== memberId.value) return false;
+
+      // payerGroupOf filter — models ONLY "the fee owner is the member" (no payer links in this
+      // in-memory harness). The real group semantics are pinned on Postgres in
+      // `test/integration/repositories/PaymentsRepository.payerGroup.test.ts`.
+      if (Option.isSome(payerGroupOf) && assignment.team_member_id !== payerGroupOf.value)
+        return false;
 
       // feeId filter (filter by fee_id on the assignment, not fee_assignment_id)
       if (Option.isSome(feeId) && assignment.fee_id !== feeId.value) return false;
@@ -643,6 +651,13 @@ const MockTeamMembersRepositoryLayer = Layer.succeed(TeamMembersRepository, {
   assignRole: () => Effect.void,
   unassignRole: () => Effect.void,
   setJerseyNumber: () => Effect.void,
+  setPaidBy: () => Effect.void,
+  findById: (id: TeamMember.TeamMemberId) => {
+    const teamId = memberTeamMap.get(id);
+    return Effect.succeed(
+      teamId === undefined ? Option.none() : Option.some({ id, team_id: teamId }),
+    );
+  },
 } as any);
 
 const MockHttpClientLayer = Layer.succeed(
@@ -1505,6 +1520,56 @@ describe('Finance API — myStatus', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(Array.isArray(body)).toBe(true);
+  });
+});
+
+// Linked payer (`.dev-loop/plan.md` Task 3 #11). Permission gate only — the validation rules live
+// on Postgres in `repositories/TeamMembersRepository.paidBy.test.ts`. TDD: 404/501 until the
+// `setMemberPayer` handler exists.
+describe('Finance API — setMemberPayer', () => {
+  const setPayer = (token: string) =>
+    handler(
+      new Request(`http://localhost/teams/${TEST_TEAM_ID}/members/${TEST_PLAYER_MEMBER_ID}/payer`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payerMemberId: TEST_CAPTAIN_MEMBER_ID }),
+      }),
+    );
+
+  it('without finance:manage_fees → 403', async () => {
+    expect((await setPayer('player-token')).status).toBe(403);
+  });
+
+  it('with finance:manage_fees → 204', async () => {
+    expect((await setPayer('treasurer-token')).status).toBe(204);
+  });
+});
+
+// Linked payer read gate: the caller, or finance:view / member:edit on a member of the same team.
+// The generic SQL stub returns no rows, so a 200 is an empty group.
+describe('Finance API — getPayerGroup', () => {
+  const getGroup = (token: string, memberId?: TeamMember.TeamMemberId) =>
+    handler(
+      new Request(
+        `http://localhost/teams/${TEST_TEAM_ID}/finance/payer-group${memberId === undefined ? '' : `?memberId=${memberId}`}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      ),
+    );
+
+  it('plain member asks for another member → 403', async () => {
+    expect((await getGroup('player-token', TEST_CAPTAIN_MEMBER_ID)).status).toBe(403);
+  });
+
+  it('plain member with no memberId → 200', async () => {
+    expect((await getGroup('player-token')).status).toBe(200);
+  });
+
+  it('treasurer asks for a member of the same team → 200', async () => {
+    expect((await getGroup('treasurer-token', TEST_PLAYER_MEMBER_ID)).status).toBe(200);
+  });
+
+  it('treasurer asks for a member of another team → 403', async () => {
+    expect((await getGroup('treasurer-token', TEST_OTHER_TEAM_MEMBER_ID)).status).toBe(403);
   });
 });
 

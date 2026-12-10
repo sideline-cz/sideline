@@ -15,6 +15,7 @@ import { BalanceDashboard } from '~/components/organisms/BalanceDashboard.js';
 import { MemberCreditPopover } from '~/components/organisms/MemberCreditPopover.js';
 import { Button } from '~/components/ui/button.js';
 import { formatMoney } from '~/lib/finance/formatMoney.js';
+import { linkedRowsOf } from '~/lib/finance/settleCandidates.js';
 import { tr } from '~/lib/translations.js';
 import { useListFilter } from '~/lib/useListFilter.js';
 
@@ -38,6 +39,8 @@ export type MemberOverviewRow = {
   paidCount: number;
   // This row's currency, 0 when the member holds no credit in it.
   creditMinor: number;
+  // Linked payer: data for the Settle dialog's group total, never rendered.
+  paidByMemberId?: string | null;
 };
 
 interface FinancesOverviewPageProps {
@@ -328,6 +331,12 @@ function ByMemberContent({
           <tbody>
             {filtered.map((row) => {
               const outstanding = row.totalDueMinor - row.totalPaidMinor;
+              // The Settle dialog pays the payer group's fees, so the action reads "Settle"
+              // when any linked member owes — not only when the payer does.
+              const groupOutstanding = linkedRowsOf(rows, row).reduce(
+                (sum, r) => sum + Math.max(0, r.totalDueMinor - r.totalPaidMinor),
+                Math.max(0, outstanding),
+              );
               const status = worstStatus(row);
               const memberLabel = row.memberName ?? '—';
               return (
@@ -368,7 +377,7 @@ function ByMemberContent({
                         variant='outline'
                         size='sm'
                         aria-label={tr(
-                          outstanding > 0
+                          groupOutstanding > 0
                             ? 'finance_settle_rowAria'
                             : 'finance_settle_rowAriaAddCredit',
                           { member: memberLabel, currency: row.currency },
@@ -376,7 +385,7 @@ function ByMemberContent({
                         onClick={() => onSettleRow?.(row)}
                       >
                         {tr(
-                          outstanding > 0
+                          groupOutstanding > 0
                             ? 'finance_settle_action'
                             : 'finance_settle_actionAddCredit',
                         )}

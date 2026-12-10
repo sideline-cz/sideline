@@ -398,25 +398,35 @@ const make = Effect.gen(function* () {
         SELECT g.id, g.team_id, dg.depth + 1 FROM groups g
           JOIN descendant_groups dg ON g.parent_id = dg.id
           WHERE g.is_archived = false AND g.team_id = dg.team_id AND dg.depth < 32
+      ),
+      -- Lock the target rows in id order before the update. The deactivation cascade
+      -- (TeamMembersRepository.deactivateMemberByIds) locks a member and its linked members in
+      -- id order too; an unordered bulk UPDATE could hold one and wait for the other (40P01).
+      targets AS MATERIALIZED (
+        SELECT tm.id FROM team_members tm
+          WHERE tm.team_id = ${input.team_id}
+          AND tm.active = true
+          AND (
+            ${input.member_group_id}::uuid IS NULL
+            OR tm.id IN (SELECT gm.team_member_id FROM group_members gm
+                         JOIN descendant_groups dg ON dg.id = gm.group_id)
+          )
+          AND EXISTS (
+            SELECT 1 FROM ${sql.unsafe(effectiveRolesFrom('tm'))} eff
+            WHERE eff.team_id = ${input.team_id}
+              AND ${sql.unsafe(holdsRsvpEligibleRoleWhere('eff'))}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM event_rsvps er
+            WHERE er.team_member_id = tm.id AND er.event_id = ${input.event_id}
+          )
+          ORDER BY tm.id
+          FOR NO KEY UPDATE OF tm
       )
-      UPDATE team_members tm
-      SET missed_rsvps = missed_rsvps + 1
-      WHERE tm.team_id = ${input.team_id}
-        AND tm.active = true
-        AND (
-          ${input.member_group_id}::uuid IS NULL
-          OR tm.id IN (SELECT gm.team_member_id FROM group_members gm
-                       JOIN descendant_groups dg ON dg.id = gm.group_id)
-        )
-        AND EXISTS (
-          SELECT 1 FROM ${sql.unsafe(effectiveRolesFrom('tm'))} eff
-          WHERE eff.team_id = ${input.team_id}
-            AND ${sql.unsafe(holdsRsvpEligibleRoleWhere('eff'))}
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM event_rsvps er
-          WHERE er.team_member_id = tm.id AND er.event_id = ${input.event_id}
-        )
+      UPDATE team_members t
+      SET missed_rsvps = t.missed_rsvps + 1
+      FROM targets
+      WHERE t.id = targets.id
     `,
   });
 

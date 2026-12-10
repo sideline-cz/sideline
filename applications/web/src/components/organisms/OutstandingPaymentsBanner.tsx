@@ -33,9 +33,19 @@ export type MyFinanceStatus = {
   totalOutstandingMinor: number;
 };
 
+type PayerGroupMember = { memberId: string; name: string };
+
+/** The caller's linked-payer group (`getPayerGroup`). `null` when it failed to load. */
+export type PayerGroup = {
+  payer: Option.Option<PayerGroupMember>;
+  paysFor: ReadonlyArray<PayerGroupMember>;
+};
+
 interface OutstandingPaymentsBannerProps {
   teamId: string;
   groups: ReadonlyArray<MyFinanceStatus>;
+  /** In a group, `groups` holds the whole group's fees: each fee then names its member. */
+  payerGroup?: PayerGroup | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -69,7 +79,14 @@ function sortOutstanding(
 // Component
 // ---------------------------------------------------------------------------
 
-export function OutstandingPaymentsBanner({ teamId, groups }: OutstandingPaymentsBannerProps) {
+export function OutstandingPaymentsBanner({
+  teamId,
+  groups,
+  payerGroup = null,
+}: OutstandingPaymentsBannerProps) {
+  const isGroup =
+    payerGroup !== null && (Option.isSome(payerGroup.payer) || payerGroup.paysFor.length > 0);
+
   // Collect all outstanding assignments across all groups
   const allOutstanding: Array<FeeAssignmentView & { currency: string }> = [];
   for (const group of groups) {
@@ -148,7 +165,11 @@ export function OutstandingPaymentsBanner({ teamId, groups }: OutstandingPayment
               className={`flex items-center justify-between gap-3 rounded-lg border bg-white p-3 transition-colors ${rowBorderClass}`}
             >
               <div className='min-w-0 flex-1'>
-                <p className='font-medium truncate text-sm'>{assignment.feeName}</p>
+                <p className='font-medium truncate text-sm'>
+                  {isGroup && Option.isSome(assignment.memberName)
+                    ? `${assignment.memberName.value} · ${assignment.feeName}`
+                    : assignment.feeName}
+                </p>
                 {Option.isSome(assignment.effectiveDueAt) && (
                   <p className='flex items-center gap-1 text-xs text-muted-foreground mt-0.5'>
                     <Clock className={clockIconClass} />

@@ -614,3 +614,66 @@ describe('PersonalEventChannelsRepository — getInactiveMembersToDeprovision', 
       }).pipe(Effect.provide(TestLayer)),
   );
 });
+
+// ---------------------------------------------------------------------------
+// D. Linked payer — deactivation clears the link (`.dev-loop/plan.md` Task 3 #8, #9).
+// TDD: fails until `deactivateMemberByIds` clears `paid_by_member_id`.
+// ---------------------------------------------------------------------------
+
+describe('deactivateMemberAndCascade — linked payer', () => {
+  const seedLinked = (prefix: string) =>
+    Effect.gen(function* () {
+      const ownerId = yield* createUser(`${prefix}00000000000001`, `${prefix}-owner`);
+      const team = yield* createTeam(`${prefix}00000000000099` as Discord.Snowflake, ownerId);
+      const payerUserId = yield* createUser(`${prefix}00000000000002`, `${prefix}-payer`);
+      const linkedUserId = yield* createUser(`${prefix}00000000000003`, `${prefix}-linked`);
+      const payer = yield* addTeamMember(team.id, payerUserId);
+      const linked = yield* addTeamMember(team.id, linkedUserId);
+      const sql = yield* SqlClient.SqlClient.asEffect();
+      yield* sql`UPDATE team_members SET paid_by_member_id = ${payer.id} WHERE id = ${linked.id}`;
+      return { team, payer, linked };
+    });
+
+  const paidByOf = (memberId: TeamMember.TeamMemberId) =>
+    SqlClient.SqlClient.asEffect().pipe(
+      Effect.flatMap(
+        (sql) => sql<{ paid_by: string | null }>`
+          SELECT paid_by_member_id::text AS paid_by FROM team_members WHERE id = ${memberId}
+        `,
+      ),
+      Effect.map((rows) => rows[0]?.paid_by ?? null),
+    );
+
+  it.effect("8. deactivating the payer clears the linked member's link", () =>
+    Effect.gen(function* () {
+      const { team, payer, linked } = yield* seedLinked('9113');
+      const result = yield* runCascade(
+        team.id,
+        payer.id,
+        false,
+        '911300000000000002' as Discord.Snowflake,
+      );
+      expect(result.deactivated).toBe(true);
+      expect(yield* paidByOf(linked.id)).toBeNull();
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    "9. deactivating the linked member clears its own link; the payer's row is untouched",
+    () =>
+      Effect.gen(function* () {
+        const { team, payer, linked } = yield* seedLinked('9114');
+        const result = yield* runCascade(
+          team.id,
+          linked.id,
+          false,
+          '911400000000000003' as Discord.Snowflake,
+        );
+        expect(result.deactivated).toBe(true);
+        expect(yield* paidByOf(linked.id)).toBeNull();
+        expect(yield* paidByOf(payer.id)).toBeNull();
+        const membersRepo = yield* TeamMembersRepository.asEffect();
+        expect(Option.getOrThrow(yield* membersRepo.findById(payer.id)).active).toBe(true);
+      }).pipe(Effect.provide(TestLayer)),
+  );
+});

@@ -73,6 +73,8 @@ interface SettleMemberDialogProps {
   /** Outstanding (pending | partial | overdue) assignments for this member, in this currency,
    * with waived/paid/archived already excluded by the caller. */
   assignments: ReadonlyArray<SettleAssignmentCandidate>;
+  /** Names of the members this member pays for (linked payer) — their fees are in `assignments`. */
+  includesFeesOf?: ReadonlyArray<string>;
   /** Parent owns the async call (organisms take no router hooks) — while true, the footer
    * buttons and the amount input are disabled so a double-click can't become a double payment. */
   submitting: boolean;
@@ -90,6 +92,7 @@ export function SettleMemberDialog({
   currency,
   creditMinor,
   assignments,
+  includesFeesOf = [],
   submitting,
   onSubmit,
   onCancel,
@@ -262,6 +265,13 @@ export function SettleMemberDialog({
               <p className='text-xs font-medium text-muted-foreground'>
                 {tr('finance_settle_breakdownHeading')}
               </p>
+              {includesFeesOf.length > 0 && (
+                <p className='text-xs text-muted-foreground'>
+                  {tr('finance_settle_includesFeesOf', {
+                    names: includesFeesOf.join(tr('common_listSeparator')),
+                  })}
+                </p>
+              )}
               {outstandingSorted.map((a) => (
                 <div key={a.assignmentId} className='flex justify-between gap-3'>
                   <dt className='min-w-0 truncate'>

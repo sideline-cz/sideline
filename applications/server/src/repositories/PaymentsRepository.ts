@@ -3,6 +3,7 @@ import { Schemas } from '@sideline/effect-lib';
 import { type DateTime, Effect, Layer, Option, Schema, ServiceMap } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/unstable/sql';
 import { catchSqlErrors } from '~/repositories/catchSqlErrors.js';
+import { payerGroupMembers } from '~/repositories/payerGroup.js';
 
 // ---------------------------------------------------------------------------
 // Row schemas
@@ -219,7 +220,10 @@ const make = Effect.gen(function* () {
   const listByTeam = (
     teamId: Team.TeamId,
     filters: {
+      // the payment names this member OR is on this member's fee (treasurer per-member view)
       memberId?: Option.Option<TeamMember.TeamMemberId>;
+      // linked payer: payments on fees owned by the payer group of this member's root
+      payerGroupOf?: Option.Option<TeamMember.TeamMemberId>;
       feeId?: Option.Option<Fee.FeeId>;
       from?: Option.Option<DateTime.Utc>;
       to?: Option.Option<DateTime.Utc>;
@@ -232,6 +236,9 @@ const make = Effect.gen(function* () {
     const to = filters.to ?? Option.none<DateTime.Utc>();
     const noMemberId = Option.isNone(memberId);
     const memberIdVal = Option.getOrNull(memberId);
+    const payerGroupOf = filters.payerGroupOf ?? Option.none<TeamMember.TeamMemberId>();
+    const noPayerGroupOf = Option.isNone(payerGroupOf);
+    const payerGroupOfVal = Option.getOrNull(payerGroupOf);
     const noFeeId = Option.isNone(feeId);
     const feeIdVal = Option.getOrNull(feeId);
     const noFrom = Option.isNone(from);
@@ -253,7 +260,15 @@ const make = Effect.gen(function* () {
       LEFT JOIN users mu ON mu.id = mtm.user_id
       LEFT JOIN users ru ON ru.id = p.recorded_by_user_id
       WHERE f.team_id = ${teamId}
-        AND (${noMemberId} OR p.team_member_id = ${memberIdVal})
+        -- Linked payer: history follows the FEE. A payer's money on a linked member's fee names
+        -- the payer, so both filters also match on the fee owner (fa.team_member_id).
+        AND (${noMemberId} OR p.team_member_id = ${memberIdVal} OR fa.team_member_id = ${memberIdVal})
+        AND (${noPayerGroupOf} OR fa.team_member_id IN (
+              SELECT g.id
+                FROM team_members r
+               CROSS JOIN LATERAL ${sql.unsafe(payerGroupMembers('COALESCE(r.paid_by_member_id, r.id)'))} g
+               WHERE r.id = ${payerGroupOfVal}
+            ))
         AND (${noFeeId} OR fa.fee_id = ${feeIdVal})
         AND (${noFrom} OR p.paid_at >= ${fromVal})
         AND (${noTo} OR p.paid_at <= ${toVal})

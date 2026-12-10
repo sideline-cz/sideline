@@ -31,6 +31,7 @@ import { PaymentsRepository } from '~/repositories/PaymentsRepository.js';
 import { TeamMembersRepository } from '~/repositories/TeamMembersRepository.js';
 import { TeamsRepository } from '~/repositories/TeamsRepository.js';
 import { UsersRepository } from '~/repositories/UsersRepository.js';
+import { seedPayerGroup } from '../bankSyncFixtures.js';
 import { assertCreditReconciles } from '../creditReconciliation.js';
 import { cleanDatabase, TestPgClient } from '../helpers.js';
 
@@ -281,6 +282,53 @@ describe('FinanceOverviewRepository — myStatus', () => {
       ),
       Effect.provide(TestLayer),
     ),
+  );
+
+  // Linked payer (`.dev-loop/plan.md` Task 7 #1, #2). Member-facing reads root the group at
+  // root(caller): the linked member sees the payer's fees too. TDD: #1 fails until
+  // `myStatusQuery` reads the payer group; #2 is a guard that passes today.
+  it.effect('a linked member sees the whole group (P and L rows, 800 outstanding)', () =>
+    Effect.gen(function* () {
+      const { team, payer, linked, linkedUser } = yield* seedPayerGroup();
+      const repo = yield* FinanceOverviewRepository.asEffect();
+      const status = yield* repo.myStatus(team.id, linkedUser.id);
+
+      expect(status).toHaveLength(1);
+      expect(status[0]?.totalOutstandingMinor).toBe(800);
+      const owners = (status[0]?.assignments ?? []).map((a) => a.team_member_id).sort();
+      expect(owners).toEqual([payer.id, linked.id].sort());
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('an outsider sees only their own rows (guard)', () =>
+    Effect.gen(function* () {
+      const { team, outsider, outsiderUser } = yield* seedPayerGroup();
+      const repo = yield* FinanceOverviewRepository.asEffect();
+      const status = yield* repo.myStatus(team.id, outsiderUser.id);
+
+      const owners = status.flatMap((g) => g.assignments.map((a) => a.team_member_id));
+      expect(owners).toEqual([outsider.id]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  // FeeAssignmentsRepository.findByTeamMember(root, { payerGroup: true }) backs the web myStatus.
+  it.effect(
+    'findByTeamMember with payerGroup: the root gives P and L rows, an outsider only theirs',
+    () =>
+      Effect.gen(function* () {
+        const { payer, linked, outsider } = yield* seedPayerGroup();
+        const repo = yield* FeeAssignmentsRepository.asEffect();
+        const ownersOf = (id: typeof payer.id) =>
+          repo
+            .findByTeamMember(id, { payerGroup: true })
+            .pipe(Effect.map((rows) => rows.map((r) => r.team_member_id).sort()));
+
+        expect(yield* ownersOf(payer.id)).toEqual([payer.id, linked.id].sort());
+        expect(yield* ownersOf(outsider.id)).toEqual([outsider.id]);
+        // without the option, the root reads only its own rows
+        const own = yield* repo.findByTeamMember(payer.id);
+        expect(own.map((r) => r.team_member_id)).toEqual([payer.id]);
+      }).pipe(Effect.provide(TestLayer)),
   );
 });
 

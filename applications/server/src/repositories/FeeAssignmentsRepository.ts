@@ -12,6 +12,7 @@ import { type DateTime, Effect, Layer, Option, Schema, ServiceMap } from 'effect
 import { SqlClient, SqlSchema } from 'effect/unstable/sql';
 import { catchSqlErrors } from '~/repositories/catchSqlErrors.js';
 import { nestedOptionToNullable } from '~/repositories/patchHelpers.js';
+import { payerGroupMembers } from '~/repositories/payerGroup.js';
 
 // ---------------------------------------------------------------------------
 // Row schemas
@@ -113,22 +114,28 @@ const make = Effect.gen(function* () {
     `,
   });
 
+  // payer_group (linked payer): the assignments of the whole payer group rooted at team_member_id
+  // (payerGroup.ts) instead of that member's own. Same select list and filters either way.
   const findByTeamMemberQuery = SqlSchema.findAll({
-    Request: TeamMember.TeamMemberId,
+    Request: Schema.Struct({
+      team_member_id: TeamMember.TeamMemberId,
+      payer_group: Schema.Boolean,
+    }),
     Result: AssignmentViewRow,
-    execute: (teamMemberId) => sql`
+    execute: (input) => sql`
       SELECT
         fa.id, fa.fee_id, fa.team_member_id, fa.amount_minor, fa.paid_minor,
         fa.due_at, fa.stored_status, fa.waived_reason, fa.created_at, fa.updated_at,
         v.fee_name, v.currency, v.due_minor, v.effective_due_at, v.status AS computed_status,
         COALESCE(u.name, u.discord_display_name, u.discord_nickname, u.username) AS member_name
-      FROM fee_assignments fa
+      FROM (SELECT ${input.team_member_id}::uuid AS id) payer
+      CROSS JOIN LATERAL ${sql.unsafe(input.payer_group ? payerGroupMembers('payer.id') : '(SELECT payer.id AS id)')} g
+      JOIN fee_assignments fa ON fa.team_member_id = g.id
       JOIN fee_assignment_status_v v ON v.assignment_id = fa.id
       JOIN fees f ON f.id = fa.fee_id
       LEFT JOIN team_members tm ON tm.id = fa.team_member_id
       LEFT JOIN users u ON u.id = tm.user_id
-      WHERE fa.team_member_id = ${teamMemberId}
-        AND (f.archived_at IS NULL OR fa.paid_minor > 0)
+      WHERE (f.archived_at IS NULL OR fa.paid_minor > 0)
       ORDER BY fa.created_at ASC
     `,
   });
@@ -161,8 +168,14 @@ const make = Effect.gen(function* () {
 
   const findByFee = (feeId: Fee.FeeId) => findByFeeQuery(feeId).pipe(catchSqlErrors);
 
-  const findByTeamMember = (teamMemberId: TeamMember.TeamMemberId) =>
-    findByTeamMemberQuery(teamMemberId).pipe(catchSqlErrors);
+  const findByTeamMember = (
+    teamMemberId: TeamMember.TeamMemberId,
+    options?: { readonly payerGroup?: boolean },
+  ) =>
+    findByTeamMemberQuery({
+      team_member_id: teamMemberId,
+      payer_group: options?.payerGroup === true,
+    }).pipe(catchSqlErrors);
 
   const findByFeeAndMember = (feeId: Fee.FeeId, teamMemberId: TeamMember.TeamMemberId) =>
     findByFeeAndMemberQuery({ fee_id: feeId, team_member_id: teamMemberId }).pipe(catchSqlErrors);

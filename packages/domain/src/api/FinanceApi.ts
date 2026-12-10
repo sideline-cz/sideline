@@ -90,6 +90,8 @@ export class FinanceOverviewMemberRow extends Schema.Class<FinanceOverviewMember
   paidCount: Schema.Number,
   // this row's currency, 0 when none
   creditMinor: Schema.Number,
+  // the member's payer (linked payer): data for the Settle dialog's group total, not rendered
+  paidByMemberId: Schema.OptionFromNullOr(TeamMemberId),
 }) {}
 
 export class MyFinanceStatus extends Schema.Class<MyFinanceStatus>('MyFinanceStatus')({
@@ -140,6 +142,16 @@ export class MemberCreditDepositView extends Schema.Class<MemberCreditDepositVie
   source: MemberCreditSource,
   voidedAt: Schema.OptionFromNullOr(Schemas.DateTimeFromIsoString),
   voidReason: Schema.OptionFromNullOr(Schema.String),
+}) {}
+
+export const PayerGroupMember = Schema.Struct({ memberId: TeamMemberId, name: Schema.String });
+export type PayerGroupMember = Schema.Schema.Type<typeof PayerGroupMember>;
+
+// Linked payer group of one member. payer: this member's payer (when linked).
+// paysFor: the active members this member pays for (when a payer). Depth 1.
+export class PayerGroupView extends Schema.Class<PayerGroupView>('PayerGroupView')({
+  payer: Schema.OptionFromNullOr(PayerGroupMember),
+  paysFor: Schema.Array(PayerGroupMember),
 }) {}
 
 // ---------------------------------------------------------------------------
@@ -227,6 +239,12 @@ export const VoidCreditDepositRequest = Schema.Struct({
   reason: Schema.NonEmptyString,
 });
 export type VoidCreditDepositRequest = Schema.Schema.Type<typeof VoidCreditDepositRequest>;
+
+export const SetMemberPayerRequest = Schema.Struct({
+  // null clears the link
+  payerMemberId: Schema.OptionFromNullOr(TeamMemberId),
+});
+export type SetMemberPayerRequest = Schema.Schema.Type<typeof SetMemberPayerRequest>;
 
 export const FEE_IMPORT_MAX_ROWS = 1000;
 export const FEE_IMPORT_MAX_MEMBER_LENGTH = 100;
@@ -333,6 +351,11 @@ export class FinanceMemberNotFound extends Schema.TaggedErrorClass<FinanceMember
   'FinanceMemberNotFound',
   {},
 ) {}
+
+// setMemberPayer validation. payer_not_found covers missing, inactive and other-team payers.
+export class InvalidPayer extends Schema.TaggedErrorClass<InvalidPayer>()('InvalidPayer', {
+  reason: Schema.Literals(['self', 'payer_not_found', 'payer_has_payer', 'member_is_payer']),
+}) {}
 
 export class InsufficientCredit extends Schema.TaggedErrorClass<InsufficientCredit>()(
   'InsufficientCredit',
@@ -664,4 +687,25 @@ export class FinanceApiGroup extends HttpApiGroup.make('finance')
         params: { teamId: TeamId, memberId: TeamMemberId, depositId: MemberCreditDepositId },
       },
     ).middleware(AuthMiddleware),
+  )
+  .add(
+    HttpApiEndpoint.put('setMemberPayer', '/teams/:teamId/members/:memberId/payer', {
+      success: Schema.Void.pipe(HttpApiSchema.status(204)),
+      error: [
+        FinanceForbidden.pipe(HttpApiSchema.status(403)),
+        FinanceMemberNotFound.pipe(HttpApiSchema.status(404)),
+        InvalidPayer.pipe(HttpApiSchema.status(409)),
+      ],
+      payload: SetMemberPayerRequest,
+      params: { teamId: TeamId, memberId: TeamMemberId },
+    }).middleware(AuthMiddleware),
+  )
+  .add(
+    HttpApiEndpoint.get('getPayerGroup', '/teams/:teamId/finance/payer-group', {
+      success: PayerGroupView,
+      error: FinanceForbidden.pipe(HttpApiSchema.status(403)),
+      params: { teamId: TeamId },
+      // absent = the caller
+      query: { memberId: Schema.OptionFromOptional(TeamMemberId) },
+    }).middleware(AuthMiddleware),
   ) {}

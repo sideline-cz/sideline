@@ -26,6 +26,7 @@ import {
   createTeamMember,
   createUser,
   nextDiscordId,
+  seedPayerGroup,
 } from '../bankSyncFixtures.js';
 import { assertCreditReconciles } from '../creditReconciliation.js';
 import { cleanDatabase, TestPgClient } from '../helpers.js';
@@ -394,6 +395,61 @@ describe('AutoApplyCreditCron', () => {
       // credit must not have one minted for them by a sweep.
       expect(yield* creditPaymentsOf(member.id)).toHaveLength(0);
       expect(yield* balanceOf(member.id)).toBe(0);
+      yield* assertCreditReconciles();
+    }).pipe(Effect.provide(TestLayer)),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Linked payer (`.dev-loop/plan.md` Task 4 #7, #8). The candidate query must send settle the
+// GROUP total (D8), or settle fails SettlementStale on every tick. TDD: fails until
+// `findAutoApplyCandidates` reads the payer group.
+// ---------------------------------------------------------------------------
+
+describe('AutoApplyCreditCron — payer group', () => {
+  const optIn = (teamId: string, treasurerId: string) =>
+    SqlClient.SqlClient.asEffect().pipe(
+      Effect.andThen(
+        (sql) => sql`
+          INSERT INTO team_settings (team_id, auto_apply_credit_by_user_id)
+          VALUES (${teamId}, ${treasurerId})
+          ON CONFLICT (team_id) DO UPDATE
+            SET auto_apply_credit_by_user_id = EXCLUDED.auto_apply_credit_by_user_id
+        `,
+      ),
+    );
+
+  it.effect("7. the payer's credit covers the linked member's fee too", () =>
+    Effect.gen(function* () {
+      const { team, treasurerId, payer, payerFee, linkedFee } = yield* seedPayerGroup();
+      yield* optIn(team.id, treasurerId);
+      yield* giveCredit(payer.id, treasurerId, 800);
+
+      yield* autoApplyCreditCronEffect;
+
+      expect(yield* balanceOf(payer.id)).toBe(0);
+      const sql = yield* SqlClient.SqlClient;
+      const paid = yield* sql<{ id: string; paid_minor: string }>`
+        SELECT id::text AS id, paid_minor::text AS paid_minor FROM fee_assignments
+         WHERE id IN (${payerFee.assignment.id}, ${linkedFee.assignment.id})
+      `;
+      expect(paid.every((r) => Number(r.paid_minor) > 0)).toBe(true);
+      expect(paid).toHaveLength(2);
+      yield* assertCreditReconciles();
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect("8. the linked member's open-period training fee parks the payer", () =>
+    Effect.gen(function* () {
+      const { team, treasurerId, payer, linked } = yield* seedPayerGroup();
+      yield* optIn(team.id, treasurerId);
+      yield* giveCredit(payer.id, treasurerId, 800);
+      yield* createTrainingFeeAndAssignment(team.id, linked.id, 100, 0);
+
+      yield* autoApplyCreditCronEffect;
+
+      expect(yield* balanceOf(payer.id)).toBe(800);
+      expect(yield* creditPaymentsOf(payer.id)).toHaveLength(0);
       yield* assertCreditReconciles();
     }).pipe(Effect.provide(TestLayer)),
   );

@@ -43,6 +43,8 @@ import {
   FIO_TEST_ENCRYPTION_KEY_B64,
   insertBankTransaction,
   nextDiscordId,
+  PAYER_VS,
+  seedPayerGroup,
   setMemberVariableSymbol,
   setTeamTimezone,
 } from '../bankSyncFixtures.js';
@@ -672,6 +674,50 @@ describe('bank-sync API — qr.png containment (166)', () => {
         ),
       );
       expect(response.status).toBe(403);
+    }).pipe(Effect.provide(SeedLayer)),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Linked payer — the member-facing QR reads root the group at the payer
+// ---------------------------------------------------------------------------
+
+describe('bank-sync API — linked payer', () => {
+  it.effect("my-topup of a linked member carries the payer's VS", () =>
+    Effect.gen(function* () {
+      const { team, treasurerId, linkedUser, outsiderUser } = yield* seedPayerGroup();
+      yield* enableBankSync(team.id, treasurerId);
+      sessionsStore.set('linked-token', linkedUser.id);
+      sessionsStore.set('outsider-token', outsiderUser.id);
+
+      const linked = yield* Effect.promise(() => get(`/teams/${team.id}/my-topup`, 'linked-token'));
+      expect(linked.status).toBe(200);
+      expect((yield* Effect.promise(() => linked.json())).variableSymbol).toBe(PAYER_VS);
+
+      const outsider = yield* Effect.promise(() =>
+        get(`/teams/${team.id}/my-topup`, 'outsider-token'),
+      );
+      expect((yield* Effect.promise(() => outsider.json())).variableSymbol).not.toBe(PAYER_VS);
+    }).pipe(Effect.provide(SeedLayer)),
+  );
+
+  it.effect('qr.png refuses a per-fee QR inside a group, and serves one outside it', () =>
+    Effect.gen(function* () {
+      const { team, treasurerId, linkedUser, outsiderUser, linkedFee, outsiderFee } =
+        yield* seedPayerGroup();
+      yield* enableBankSync(team.id, treasurerId);
+      sessionsStore.set('linked-token', linkedUser.id);
+      sessionsStore.set('outsider-token', outsiderUser.id);
+      const qr = (f: typeof linkedFee, token: string) =>
+        Effect.promise(() =>
+          get(`/teams/${team.id}/fees/${f.fee.id}/assignments/${f.assignment.id}/qr.png`, token),
+        );
+
+      const refused = yield* qr(linkedFee, 'linked-token');
+      expect(refused.status).toBe(404);
+      expect((yield* Effect.promise(() => refused.json()))._tag).toBe('BankSyncNotConfigured');
+
+      expect((yield* qr(outsiderFee, 'outsider-token')).status).toBe(200);
     }).pipe(Effect.provide(SeedLayer)),
   );
 });

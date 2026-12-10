@@ -93,7 +93,7 @@ Endpoints using `requireReadAccess`:
 |---|---|
 | Roster | `GET /teams/:teamId/members`, `GET /teams/:teamId/members/:memberId`, `GET /teams/:teamId/rosters`, `GET /teams/:teamId/rosters/:rosterId` |
 | Role | `GET /teams/:teamId/roles`, `GET /teams/:teamId/roles/:roleId` |
-| Finance | `GET /teams/:teamId/finance/fees`, `GET /teams/:teamId/finance/fees/:feeId`, `GET /teams/:teamId/finance/assignments`, `GET /teams/:teamId/finance/members/:memberId/assignments`, `GET /teams/:teamId/finance/payments`, `GET /teams/:teamId/finances/overview` |
+| Finance | `GET /teams/:teamId/finance/fees`, `GET /teams/:teamId/finance/fees/:feeId`, `GET /teams/:teamId/finance/assignments`, `GET /teams/:teamId/finance/members/:memberId/assignments`, `GET /teams/:teamId/finance/payments`, `GET /teams/:teamId/finances/overview`, `GET /teams/:teamId/finance/payer-group`, `PUT /teams/:teamId/members/:memberId/payer` |
 | Activity Stats | `GET /teams/:teamId/members/:memberId/activity-stats` |
 | Team | `GET /teams/:teamId` |
 
@@ -4852,6 +4852,50 @@ Returns the invoking member's individual payment records, optionally filtered to
 | Tag | Status | When |
 |---|---|---|
 | `FinanceForbidden` | 403 | Caller is not a member of this team |
+
+---
+
+#### `GET /teams/:teamId/finance/payer-group`
+
+Returns a member's linked-payer group: who pays for them, and whom they pay for (depth 1).
+
+**Auth:** Bearer token (AuthMiddleware)
+**Required Permission:** membership for your own group; `finance:view` or `member:edit` for another member of the team
+
+**Query Parameters:**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `memberId` | `TeamMemberId` (string) | No | Absent = the caller |
+
+**Response:** `200 OK` — `PayerGroupView` `{ payer: { memberId, name } \| null, paysFor: Array<{ memberId, name }> }`
+
+**Errors:**
+
+| Tag | Status | When |
+|---|---|---|
+| `FinanceForbidden` | 403 | Not a member, missing permission, or the member is in another team |
+
+---
+
+#### `PUT /teams/:teamId/members/:memberId/payer`
+
+Sets or clears who pays this member's fees. A payment with the payer's variable symbol then settles the payer's and every linked member's fees, oldest due first; overpayment becomes the payer's credit.
+
+**Auth:** Bearer token (AuthMiddleware)
+**Required Permission:** `finance:manage_fees`
+
+**Request Body:** `{ payerMemberId: TeamMemberId \| null }` — `null` clears the link.
+
+**Response:** `204 No Content`
+
+**Errors:**
+
+| Tag | Status | When |
+|---|---|---|
+| `FinanceForbidden` | 403 | Missing `finance:manage_fees` |
+| `FinanceMemberNotFound` | 404 | Member is inactive or not in this team |
+| `InvalidPayer` | 409 | `reason`: `self`, `payer_not_found` (missing, inactive or other team), `payer_has_payer`, `member_is_payer` |
 
 ---
 

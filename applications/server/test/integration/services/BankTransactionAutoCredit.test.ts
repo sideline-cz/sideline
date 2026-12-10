@@ -28,7 +28,10 @@ import {
   createUser,
   enableBankSync,
   insertBankTransaction,
+  LINKED_VS,
   nextDiscordId,
+  PAYER_VS,
+  seedPayerGroup,
   setMemberVariableSymbol,
   setTeamTimezone,
 } from '../bankSyncFixtures.js';
@@ -362,6 +365,95 @@ describe('unmatching an auto-credited transfer', () => {
 //     `lockCreditCandidates` and this goes red with 40P01 — A would hold fee_assignments and
 //     want the account while settle holds the account and wants the same assignments.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Linked payer (`.dev-loop/plan.md` Task 5 #1-#3). The payer's VS pays the whole group oldest
+// first; rows and the deposit still name ONE member, the payer (D2). TDD: #1 and #3 fail until
+// the matcher's candidate reads use the payer group. #2 is a guard that passes today.
+// ---------------------------------------------------------------------------
+
+describe('auto-credit — payer group', () => {
+  const seedGroup = Effect.gen(function* () {
+    const fixture = yield* seedPayerGroup();
+    yield* enableBankSync(fixture.team.id, fixture.treasurerId, { autoCreditEnabled: true });
+    return fixture;
+  });
+
+  const transfer = (
+    teamId: Parameters<typeof insertBankTransaction>[0],
+    amountMinor: number,
+    vs: string,
+  ) =>
+    insertBankTransaction(teamId, {
+      fioMovementId: 880_000 + amountMinor,
+      bookedOn: '2026-03-10',
+      amountMinor,
+      variableSymbol: vs,
+    });
+
+  const paymentsOf = (txId: string) =>
+    sqlOf.pipe(
+      Effect.flatMap(
+        (sql) => sql<{ team_member_id: string; fee_assignment_id: string }>`
+          SELECT team_member_id::text, fee_assignment_id::text FROM payments
+           WHERE bank_transaction_id = ${txId} AND voided_at IS NULL
+        `,
+      ),
+    );
+
+  it.effect("1. the payer's VS settles the group; rows and the deposit name the payer", () =>
+    Effect.gen(function* () {
+      const { team, payer, linked, payerFee, linkedFee } = yield* seedGroup;
+      const txId = yield* transfer(team.id, 1000, PAYER_VS);
+
+      const matcher = yield* BankTransactionMatcher.asEffect();
+      expect((yield* matcher.matchOne(txId as never))._tag).toBe('AutoMatched');
+
+      expect(yield* paidMinor(linkedFee.assignment.id)).toBe(300);
+      expect(yield* paidMinor(payerFee.assignment.id)).toBe(500);
+      const rows = yield* paymentsOf(txId as string);
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.team_member_id === payer.id)).toBe(true);
+      expect(yield* creditBalance(payer.id)).toBe(200);
+      expect(yield* deposits(linked.id)).toHaveLength(0);
+      expect((yield* txState(txId as string))?.match_state).toBe('matched');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect("2. the linked member's own VS pays only her fees (guard)", () =>
+    Effect.gen(function* () {
+      const { team, payerFee, linkedFee } = yield* seedGroup;
+      const txId = yield* transfer(team.id, 300, LINKED_VS);
+
+      const matcher = yield* BankTransactionMatcher.asEffect();
+      yield* matcher.matchOne(txId as never);
+
+      expect(yield* paidMinor(linkedFee.assignment.id)).toBe(300);
+      expect(yield* paidMinor(payerFee.assignment.id)).toBe(0);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('3. unmatch reverses the group settlement', () =>
+    Effect.gen(function* () {
+      const { team, treasurerId, payer, payerFee, linkedFee } = yield* seedGroup;
+      const txId = yield* transfer(team.id, 1000, PAYER_VS);
+
+      const matcher = yield* BankTransactionMatcher.asEffect();
+      expect((yield* matcher.matchOne(txId as never))._tag).toBe('AutoMatched');
+      yield* matcher.unmatch(txId as never, {
+        reason: 'wrong person',
+        unmatchedByUserId: treasurerId,
+      });
+
+      expect(yield* paidMinor(linkedFee.assignment.id)).toBe(0);
+      expect(yield* paidMinor(payerFee.assignment.id)).toBe(0);
+      expect(yield* creditBalance(payer.id)).toBe(0);
+      const rows = yield* deposits(payer.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.voided_at).not.toBeNull();
+    }).pipe(Effect.provide(TestLayer)),
+  );
+});
 
 describe('auto-credit under concurrency', () => {
   it.effect('two connections matching the SAME transfer credit the member exactly once', () =>
