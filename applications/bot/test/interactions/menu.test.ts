@@ -119,7 +119,7 @@ const event = {
 };
 
 describe('menu screens', () => {
-  const sections = ['events', 'activity', 'money', 'team', 'account'] as const;
+  const sections = ['events', 'activity', 'money', 'team', 'settings', 'account'] as const;
 
   it('stays inside the Discord limits for an admin, in both languages', () => {
     for (const locale of ['en', 'cs'] as const) {
@@ -315,6 +315,97 @@ describe('menu flows', () => {
       expect(response.data.flags).toBe(DiscordTypes.MessageFlags.Ephemeral);
       expect(buttonsOf(response.data)[0]?.custom_id).toBe('menu-nav:events');
     }
+  });
+
+  const settings = {
+    show_attendee_list: true,
+    rsvp_dms_training: true,
+    rsvp_dms_tournament: false,
+    rsvp_dms_other: true,
+    personal_channels_split: false,
+    personal_channels_available: true,
+    locale: 'cs',
+    name: Option.some('Jana Nováková'),
+    birth_date: Option.some('2000-02-03'),
+    gender: Option.some('female'),
+    jersey_number: Option.none(),
+  };
+
+  it('shows the event settings, and each button sets the opposite value', async () => {
+    const { reply } = await run(
+      { custom_id: 'menu-do:settings-events' },
+      { 'Settings/GetMySettings': () => Effect.succeed(settings) },
+    );
+    expect(buttonsOf(reply).map((b) => b.custom_id)).toEqual([
+      'menu-set:split:1',
+      'menu-set:dm-training:0',
+      'menu-set:dm-tournament:1',
+      'menu-set:dm-other:0',
+      'menu-set:attendees:0',
+      'menu-nav:settings',
+    ]);
+    const noChannels = await run(
+      { custom_id: 'menu-do:settings-events' },
+      {
+        'Settings/GetMySettings': () =>
+          Effect.succeed({ ...settings, personal_channels_available: false }),
+      },
+    );
+    expect(buttonsOf(noChannels.reply)[0]?.custom_id).toBe('menu-set:dm-training:0');
+  });
+
+  it('saves only the setting that was clicked', async () => {
+    const save = vi.fn((_: any) => Effect.succeed({ ...settings, rsvp_dms_tournament: true }));
+    const rpc = { 'Settings/UpdateMySettings': save };
+    const { reply } = await run({ custom_id: 'menu-set:dm-tournament:1' }, rpc);
+    expect(save.mock.calls[0]?.[0]).toEqual({
+      guild_id: GUILD,
+      discord_user_id: '333333333333333333',
+      rsvp_dms_tournament: true,
+    });
+    expect(buttonsOf(reply).map((b) => b.custom_id)).toContain('menu-set:dm-tournament:0');
+    await run({ custom_id: 'menu-set:locale:en' }, rpc);
+    expect(save.mock.calls[1]?.[0]).toMatchObject({ locale: 'en' });
+  });
+
+  it('rebuilds the event channels only after the confirm button', async () => {
+    const save = vi.fn((_: any) => Effect.succeed({ ...settings, personal_channels_split: true }));
+    const rpc = { 'Settings/UpdateMySettings': save };
+    const { response } = await run({ custom_id: 'menu-set:split:1' }, rpc);
+    expect(save).not.toHaveBeenCalled();
+    const confirm = buttonsOf(response.data)[0]?.custom_id;
+    expect(confirm).toBe('menu-set:split-ok:1');
+    await run({ custom_id: confirm }, rpc);
+    expect(save.mock.calls[0]?.[0]).toMatchObject({ personal_channels_split: true });
+  });
+
+  it('makes a new calendar address only when asked', async () => {
+    const link = vi.fn((_: any) => Effect.succeed({ url: 'webcal://x/ical/t' }));
+    const rpc = { 'Settings/GetMyCalendarLink': link };
+    const { reply } = await run({ custom_id: 'menu-do:settings-calendar' }, rpc);
+    expect(reply.embeds[0].description).toContain('webcal://x/ical/t');
+    await run({ custom_id: 'menu-set:calendar:renew' }, rpc);
+    expect(link.mock.calls.map(([p]) => p.renew)).toEqual([false, true]);
+  });
+
+  it('fills in the profile form, and opens it empty when the lookup fails', async () => {
+    const form = async (rpc: Parameters<typeof run>[1]) => {
+      const { response } = await run({ custom_id: 'menu-do:profile' }, rpc);
+      expect(response.type).toBe(Callback.MODAL);
+      const [name, birth, jersey, gender] = response.data.components;
+      return {
+        texts: [name, birth, jersey].map((row: any) => row.components[0].value),
+        gender: gender.component.options.find((o: any) => o.default)?.value,
+      };
+    };
+    expect(await form({ 'Settings/GetMySettings': () => Effect.succeed(settings) })).toEqual({
+      texts: ['Jana Nováková', '2000-02-03', undefined],
+      gender: 'female',
+    });
+    expect(await form({})).toEqual({
+      texts: [undefined, undefined, undefined],
+      gender: undefined,
+    });
   });
 
   it('shows an error, never a hanging reply, when the server fails', async () => {

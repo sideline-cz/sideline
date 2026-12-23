@@ -1,7 +1,15 @@
+import type { SettingsRpcModels, User } from '@sideline/domain';
 import * as m from '@sideline/i18n/messages';
 import { UI } from 'dfx';
 import * as Discord from 'dfx/types';
+import { Option } from 'effect';
 import type { Locale } from '~/locale.js';
+
+const prefill = (value: Option.Option<string | number> | undefined) =>
+  value !== undefined && Option.isSome(value) ? { value: String(value.value).slice(0, 100) } : {};
+
+const chosen = (gender: User.Gender, current: SettingsRpcModels.MySettings | undefined) =>
+  current !== undefined && Option.contains(current.gender, gender) ? { default: true } : {};
 
 /**
  * The single `/complete` (`/dokoncit`) profile modal, shared by every entry point:
@@ -25,6 +33,8 @@ import type { Locale } from '~/locale.js';
  */
 export const buildProfileCompleteModal = (
   locale: Locale,
+  /** What the form starts with. Without it the form is empty. */
+  current?: SettingsRpcModels.MySettings,
 ): Discord.ModalInteractionCallbackRequestData => ({
   custom_id: 'profile-complete',
   title: m.bot_complete_modal_title({}, { locale }),
@@ -36,6 +46,7 @@ export const buildProfileCompleteModal = (
         style: Discord.TextInputStyleTypes.SHORT,
         required: true,
         placeholder: m.bot_complete_name_placeholder({}, { locale }),
+        ...prefill(current?.name),
         max_length: 100,
       }),
     ]),
@@ -46,6 +57,7 @@ export const buildProfileCompleteModal = (
         style: Discord.TextInputStyleTypes.SHORT,
         required: true,
         placeholder: m.bot_complete_birth_date_placeholder({}, { locale }),
+        ...prefill(current?.birth_date),
         max_length: 10,
       }),
     ]),
@@ -56,6 +68,7 @@ export const buildProfileCompleteModal = (
         style: Discord.TextInputStyleTypes.SHORT,
         required: false,
         placeholder: m.bot_complete_jersey_placeholder({}, { locale }),
+        ...prefill(current?.jersey_number),
         max_length: 2,
       }),
     ]),
@@ -71,9 +84,9 @@ export const buildProfileCompleteModal = (
         max_values: 1,
         placeholder: m.bot_complete_gender_placeholder({}, { locale }),
         options: [
-          { value: 'male', label: m.gender_male({}, { locale }) },
-          { value: 'female', label: m.gender_female({}, { locale }) },
-          { value: 'other', label: m.gender_other({}, { locale }) },
+          { value: 'male', label: m.gender_male({}, { locale }), ...chosen('male', current) },
+          { value: 'female', label: m.gender_female({}, { locale }), ...chosen('female', current) },
+          { value: 'other', label: m.gender_other({}, { locale }), ...chosen('other', current) },
         ],
       },
     } satisfies Discord.LabelComponentForModalRequest,

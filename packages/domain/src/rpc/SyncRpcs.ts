@@ -17,6 +17,7 @@ import { PollRpcGroup } from './poll/PollRpcGroup.js';
 import { RoleProvisionRpcGroup } from './roleProvision/RoleProvisionRpcGroup.js';
 import { RulesRpcGroup } from './rules/RulesRpcGroup.js';
 import { RulesQuizRpcGroup } from './rulesQuiz/RulesQuizRpcGroup.js';
+import { SettingsRpcGroup } from './settings/SettingsRpcGroup.js';
 import { SummarizeRpcGroup } from './summarize/SummarizeRpcGroup.js';
 import { TeamChallengeSyncEventsRpcGroup } from './teamChallenge/TeamChallengeSyncEvents.js';
 import { WeeklySummaryRpcGroup } from './weeklySummary/WeeklySummaryRpcGroup.js';
@@ -43,4 +44,5 @@ export class SyncRpcs extends RpcGroup.make().merge(
   MembershipRpcGroup,
   DiscordReadRpcGroup,
   AssistantRpcGroup,
+  SettingsRpcGroup,
 ) {}

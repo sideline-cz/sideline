@@ -106,11 +106,31 @@ const SECTIONS = {
       },
     ],
   },
+  settings: {
+    title: m.bot_menu_section_settings,
+    actions: [
+      {
+        id: 'settings-events',
+        label: m.bot_menu_settings_events,
+        description: m.bot_menu_settings_events_desc,
+      },
+      { id: 'profile', label: m.bot_menu_profile, description: m.bot_menu_profile_desc },
+      {
+        id: 'settings-calendar',
+        label: m.bot_menu_settings_calendar,
+        description: m.bot_menu_settings_calendar_desc,
+      },
+      {
+        id: 'settings-language',
+        label: m.bot_menu_settings_language,
+        description: m.bot_menu_settings_language_desc,
+      },
+    ],
+  },
   account: {
     title: m.bot_menu_section_account,
     actions: [
       { id: 'login', label: m.bot_menu_login, description: m.bot_menu_login_desc },
-      { id: 'profile', label: m.bot_menu_profile, description: m.bot_menu_profile_desc },
       { id: 'bug', label: m.bot_menu_bug, description: m.bot_menu_bug_desc },
       { id: 'idea', label: m.bot_menu_idea, description: m.bot_menu_idea_desc },
       {
@@ -135,7 +155,7 @@ const BUTTONS_PER_ROW = 2;
 
 type MenuButton = { readonly custom_id: string; readonly label: string };
 
-const buttonRows = (buttons: ReadonlyArray<MenuButton>, style: Discord.ButtonStyleTypes) =>
+export const buttonRows = (buttons: ReadonlyArray<MenuButton>, style: Discord.ButtonStyleTypes) =>
   Array.from({ length: Math.ceil(buttons.length / BUTTONS_PER_ROW) }, (_, row) =>
     UI.row(
       buttons

@@ -43,7 +43,7 @@ const addOneDay = (dateStr: string): string => {
 const escapeICalText = (text: string): string =>
   text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
 
-const buildWebcalUrl = (token: string): string => {
+export const buildWebcalUrl = (token: string): string => {
   const serverUrl = env.SERVER_URL.toString().replace(/\/$/, '');
   return `webcal://${serverUrl.replace(/^https?:\/\//, '')}/ical/${token}`;
 };

@@ -668,6 +668,10 @@ export * as RulesRpcGroup from './rpc/rules/RulesRpcGroup.js';
 export * as RulesQuizRpcGroup from './rpc/rulesQuiz/RulesQuizRpcGroup.js';
 export * as SyncRpcs from './rpc/SyncRpcs.js';
 
+export * as SettingsRpcGroup from './rpc/settings/SettingsRpcGroup.js';
+
+export * as SettingsRpcModels from './rpc/settings/SettingsRpcModels.js';
+
 export * as SummarizeRpcGroup from './rpc/summarize/SummarizeRpcGroup.js';
 
 export * as SummarizeRpcModels from './rpc/summarize/SummarizeRpcModels.js';
