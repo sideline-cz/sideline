@@ -134,11 +134,9 @@ export class CreateEventResult extends Schema.Class<CreateEventResult>('CreateEv
   title: Schema.String,
 }) {}
 
-/**
- * One event the caller may edit or cancel, with everything the bot's edit form prefills.
- * `start_at` / `end_at` are the exact text the form shows: team-local `YYYY-MM-DD HH:mm`, or
- * `YYYY-MM-DD` for an all-day event. `Event/UpdateEvent` accepts the same format back.
- */
+// One event the caller may edit or cancel, with everything the bot's edit form prefills.
+// `start_at` / `end_at` are the exact text the form shows: team-local `YYYY-MM-DD HH:mm`, or
+// `YYYY-MM-DD` for an all-day event. `Event/UpdateEvent` accepts the same format back.
 export class ManageableEvent extends Schema.Class<ManageableEvent>('ManageableEvent')({
   event_id: EventId,
   title: Schema.String,
@@ -159,13 +157,13 @@ export class ManageEventForbidden extends Schema.TaggedErrorClass<ManageEventFor
   {},
 ) {}
 
-/** Gone, cancelled, or already started. */
+// Gone, cancelled, or already started.
 export class ManageEventNotOpen extends Schema.TaggedErrorClass<ManageEventNotOpen>()(
   'ManageEventNotOpen',
   {},
 ) {}
 
-/** Unreadable date text, or an end before the start. */
+// Unreadable date text, or an end before the start.
 export class ManageEventInvalidDate extends Schema.TaggedErrorClass<ManageEventInvalidDate>()(
   'ManageEventInvalidDate',
   {},
