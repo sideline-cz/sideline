@@ -1,4 +1,4 @@
-import { Discord as DiscordSchemas, Event, Role } from '@sideline/domain';
+import { Discord as DiscordSchemas, Event, Role, type SettingsRpcModels } from '@sideline/domain';
 import * as m from '@sideline/i18n/messages';
 import { Perms, UI } from 'dfx';
 import { DiscordREST } from 'dfx/DiscordREST';
@@ -8,7 +8,7 @@ import * as DiscordTypes from 'dfx/types';
 import { Effect, Metric, Option, Schema } from 'effect';
 import { assistantHandler } from '~/commands/assistant/handler.js';
 import { carpoolHandler } from '~/commands/carpool/handler.js';
-import { completeHandler } from '~/commands/complete/handler.js';
+import { buildProfileCompleteModal } from '~/commands/complete/modal.js';
 import { createHandler } from '~/commands/event/create.js';
 import { listHandler } from '~/commands/event/list.js';
 import { statusHandler } from '~/commands/finance/statusHandler.js';
@@ -36,6 +36,14 @@ import {
   type MenuActionId,
   type MenuSection,
 } from '~/rest/menu/buildMenu.js';
+import {
+  buildCalendarSettings,
+  buildEventSettings,
+  buildLanguageSettings,
+  buildSplitConfirm,
+  isToggle,
+  TOGGLES,
+} from '~/rest/menu/buildSettings.js';
 import { interactionUserId } from '~/schemas.js';
 import { SyncRpc } from '~/services/SyncRpc.js';
 import { modalValueOption } from './event-create.js';
@@ -511,6 +519,122 @@ const cancelEvent = (
   );
 };
 
+type SettingsAction = 'settings-events' | 'settings-language';
+type SettingsChange = Partial<
+  Record<(typeof TOGGLES)[keyof typeof TOGGLES] | 'personal_channels_split', boolean> & {
+    locale: Locale;
+  }
+>;
+
+/** Save `change` (nothing to save: only read), then draw the screen from what the server has now. */
+const settingsStep = (
+  interaction: DiscordTypes.APIInteraction,
+  caller: Caller,
+  action: SettingsAction,
+  change: SettingsChange,
+  locale: Locale,
+  view: (settings: SettingsRpcModels.MySettings) => Payload,
+) =>
+  later(
+    interaction,
+    redrawMenu,
+    SyncRpc.asEffect().pipe(
+      Effect.flatMap((rpc) =>
+        Object.keys(change).length === 0
+          ? rpc['Settings/GetMySettings'](caller)
+          : rpc['Settings/UpdateMySettings']({ ...caller, ...change }),
+      ),
+      Effect.map(view),
+      Effect.catchTag('SettingsNotMember', () =>
+        Effect.succeed(
+          buildMenuStep(action, m.bot_menu_err_not_member({}, { locale }), [], locale),
+        ),
+      ),
+    ),
+    failedStep(action, locale),
+  );
+
+const showCalendarLink = (
+  interaction: DiscordTypes.APIInteraction,
+  caller: Caller,
+  renew: boolean,
+  locale: Locale,
+) =>
+  later(
+    interaction,
+    redrawMenu,
+    SyncRpc.asEffect().pipe(
+      Effect.flatMap((rpc) => rpc['Settings/GetMyCalendarLink']({ ...caller, renew })),
+      Effect.map(({ url }) => buildCalendarSettings(url, locale)),
+      Effect.catchTag('SettingsNotMember', () =>
+        Effect.succeed(
+          buildMenuStep('settings-calendar', m.bot_menu_err_not_member({}, { locale }), [], locale),
+        ),
+      ),
+    ),
+    failedStep('settings-calendar', locale),
+  );
+
+/** The form opens empty when the lookup fails: it must work for a member with no profile too. */
+const showProfileForm = (caller: Caller, locale: Locale) =>
+  SyncRpc.asEffect().pipe(
+    Effect.flatMap((rpc) => rpc['Settings/GetMySettings'](caller)),
+    Effect.timeout(MODAL_BUDGET),
+    Effect.map((settings) => modal(buildProfileCompleteModal(locale, settings))),
+    Effect.catchCause((cause) =>
+      Effect.logError('menu: profile lookup failed', cause).pipe(
+        Effect.as(modal(buildProfileCompleteModal(locale))),
+      ),
+    ),
+  );
+
+/** `menu-set:<what>:<value>` — one click on a settings screen. */
+const setSetting = (
+  interaction: DiscordTypes.APIInteraction,
+  caller: Caller,
+  what: string,
+  value: string,
+  locale: Locale,
+) => {
+  const on = value === '1';
+  if (isToggle(what)) {
+    return settingsStep(
+      interaction,
+      caller,
+      'settings-events',
+      { [TOGGLES[what]]: on },
+      locale,
+      (s) => buildEventSettings(s, locale),
+    );
+  }
+  switch (what) {
+    case 'split':
+      return Effect.succeed(update(buildSplitConfirm(on, locale)));
+    case 'split-ok':
+      return settingsStep(
+        interaction,
+        caller,
+        'settings-events',
+        { personal_channels_split: on },
+        locale,
+        (s) => buildEventSettings(s, locale, `✅ ${m.eventPrefs_savedChannels({}, { locale })}`),
+      );
+    case 'locale':
+      return settingsStep(
+        interaction,
+        caller,
+        'settings-language',
+        { locale: value === 'cs' ? 'cs' : 'en' },
+        locale,
+        (s) => buildLanguageSettings(s, locale),
+      );
+    case 'calendar':
+      return showCalendarLink(interaction, caller, true, locale);
+    default:
+      return Effect.succeed(update(buildMenuHome(locale)));
+  }
+};
+
 const saveEvent = (
   interaction: DiscordTypes.APIInteraction,
   data: DiscordTypes.APIModalSubmission,
@@ -603,7 +727,17 @@ const startAction = (
     case 'login':
       return runCommand(loginHandler, interaction);
     case 'profile':
-      return runCommand(completeHandler, interaction);
+      return showProfileForm(caller, locale);
+    case 'settings-events':
+      return settingsStep(interaction, caller, action, {}, locale, (s) =>
+        buildEventSettings(s, locale),
+      );
+    case 'settings-language':
+      return settingsStep(interaction, caller, action, {}, locale, (s) =>
+        buildLanguageSettings(s, locale),
+      );
+    case 'settings-calendar':
+      return showCalendarLink(interaction, caller, false, locale);
     case 'bug':
       return runCommand(reportHandler, interaction, { options: [{ name: 'type', value: 'bug' }] });
     case 'idea':
@@ -752,6 +886,8 @@ export const MenuComponentHandler = Interaction.asEffect().pipe(
         return channelPicked(interaction, arg, value, locale);
       case 'menu-poll':
         return Effect.succeed(pollForm(arg, arg2, locale));
+      case 'menu-set':
+        return setSetting(interaction, caller.value, arg, arg2, locale);
       case 'menu-cancel':
         return cancelEvent(interaction, caller.value, arg, locale);
     }

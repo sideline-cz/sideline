@@ -119,7 +119,10 @@ The public message is stored nowhere; delete it to remove it. An admin opens the
 | Activity | Log an activity · My stats · Leaderboard |
 | Money | My payments · My membership plan · Post the plan board (`finance:manage_fees`) |
 | Team | Rules quiz · Ask the assistant · Start a poll (`poll:manage`) |
-| Account & help | Log in · Complete my profile · Report a bug · Suggest an idea · Sudo (`team:manage`) |
+| My settings | My events in Discord · My profile · Calendar link · Language |
+| Account & help | Log in · Report a bug · Suggest an idea · Sudo (`team:manage`) |
+
+**My settings** changes only the caller's own data, through the `Settings/*` RPCs (`applications/server/src/rpc/settings/index.ts`). Event preferences use the same save as the web app (`services/eventPreferences.ts`). `Settings/UpdateMySettings` changes only the keys it gets. A switch between one and three event channels needs a confirm, because the bot rebuilds the channels. The profile form starts with the saved values; an empty jersey number keeps the old one.
 
 **How it works:** most actions run the existing slash-command handler unchanged. `runCommand` in `interactions/menu.ts` gives the handler an `Interaction` with the options the command would have had, and with the picked channel as `channel_id`. A new command option therefore works in the menu only after the menu passes it. Edit and cancel have no slash command; they use `Event/GetManageableEvents`, `Event/UpdateEvent` and `Event/CancelEvent`.
 
@@ -127,6 +130,7 @@ The public message is stored nowhere; delete it to remove it. An admin opens the
 - `applications/bot/src/commands/menu/`
 - `applications/bot/src/interactions/menu.ts`
 - `applications/bot/src/rest/menu/buildMenu.ts` — the list of topics and actions
+- `applications/bot/src/rest/menu/buildSettings.ts` — the settings screens
 - `applications/bot/src/rest/events/buildEventModal.ts` — the event form, shared with `/event create`
 
 ---
@@ -1645,6 +1649,10 @@ One component handler and one modal handler serve the whole menu. The `custom_id
 | `menu-channel:{carpool\|poll\|plan-board}` | Channel select | Channel picked. Refused unless the caller has View Channel and Send Messages there (from the interaction's `resolved` data) |
 | `menu-poll:{channelId}:{0\|1}` | Button | One or several answers → poll form |
 | `menu-cancel:{eventId}` | Button | Confirmed cancel |
+| `menu-set:{attendees\|dm-training\|dm-tournament\|dm-other}:{0\|1}` | Button | Save one event preference |
+| `menu-set:split:{0\|1}` → `menu-set:split-ok:{0\|1}` | Button | One or three event channels: ask, then save |
+| `menu-set:locale:{cs\|en}` | Button | Save the web language |
+| `menu-set:calendar:renew` | Button | New calendar address |
 | `menu-poll-form:{channelId}:{0\|1}`, `menu-log:{activityTypeId}`, `menu-edit:{eventId}` | Modal | Poll, activity log, event edit |
 
 Steps that need an RPC answer `DEFERRED_UPDATE_MESSAGE` and redraw from a detached fiber. The edit form is the exception: a `MODAL` cannot be deferred, so its one lookup has a 2-second budget.

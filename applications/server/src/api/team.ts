@@ -7,6 +7,7 @@ import { BotGuildsRepository } from '~/repositories/BotGuildsRepository.js';
 import { EventsRepository } from '~/repositories/EventsRepository.js';
 import { TeamMembersRepository } from '~/repositories/TeamMembersRepository.js';
 import { TeamsRepository } from '~/repositories/TeamsRepository.js';
+import { saveEventPreferences } from '~/services/eventPreferences.js';
 
 const forbidden = new EventApi.Forbidden();
 
@@ -247,9 +248,8 @@ export const TeamApiLive = HttpApiBuilder.group(Api, 'team', (handlers) =>
             Effect.bind('membership', ({ currentUser }) =>
               requireMembership(members, teamId, currentUser.id, forbidden),
             ),
-            // Already needed for the response, and for the S6 conditional dirty mark below.
             Effect.bind('current', ({ membership }) =>
-              members.findEventPreferences(membership.id).pipe(
+              saveEventPreferences(members, events, { id: membership.id, teamId }, payload).pipe(
                 Effect.flatMap(
                   Option.match({
                     onNone: () => Effect.fail(forbidden),
@@ -257,15 +257,6 @@ export const TeamApiLive = HttpApiBuilder.group(Api, 'team', (handlers) =>
                   }),
                 ),
               ),
-            ),
-            Effect.tap(({ membership }) => members.updateEventPreferences(membership.id, payload)),
-            // Only `showAttendeeList` changes a rendered card — dirtying every upcoming
-            // event of the whole team for the other two toggles would be ~1200 pointless
-            // reconcile round trips per toggle (plan §6.5/S6).
-            Effect.tap(({ current }) =>
-              current.show_attendee_list !== payload.showAttendeeList
-                ? events.markTeamUpcomingEventsPersonalMessagesDirty(teamId)
-                : Effect.void,
             ),
             Effect.map(
               ({ current }) =>

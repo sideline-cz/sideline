@@ -79,6 +79,14 @@ const MemberRoleInput = Schema.Struct({
   role_id: Schema.String,
 });
 
+export interface EventPreferencesChange {
+  readonly showAttendeeList?: boolean | undefined;
+  readonly rsvpDmsTraining?: boolean | undefined;
+  readonly rsvpDmsTournament?: boolean | undefined;
+  readonly rsvpDmsOther?: boolean | undefined;
+  readonly personalChannelsSplit?: boolean | undefined;
+}
+
 export class MembershipWithRole extends Schema.Class<MembershipWithRole>('MembershipWithRole')({
   id: TeamMember.TeamMemberId,
   team_id: Team.TeamId,
@@ -933,43 +941,38 @@ const make = Effect.gen(function* () {
   const findEventPreferences = (teamMemberId: TeamMember.TeamMemberId) =>
     findEventPreferencesQuery({ member_id: teamMemberId }).pipe(catchSqlErrors);
 
+  // A missing key keeps its value.
   const updateEventPreferencesQuery = SqlSchema.void({
     Request: Schema.Struct({
       member_id: Schema.String,
-      show_attendee_list: Schema.Boolean,
-      rsvp_dms_training: Schema.Boolean,
-      rsvp_dms_tournament: Schema.Boolean,
-      rsvp_dms_other: Schema.Boolean,
-      personal_channels_split: Schema.Boolean,
+      show_attendee_list: Schema.NullOr(Schema.Boolean),
+      rsvp_dms_training: Schema.NullOr(Schema.Boolean),
+      rsvp_dms_tournament: Schema.NullOr(Schema.Boolean),
+      rsvp_dms_other: Schema.NullOr(Schema.Boolean),
+      personal_channels_split: Schema.NullOr(Schema.Boolean),
     }),
     execute: (input) => sql`
       UPDATE team_members
-      SET show_attendee_list = ${input.show_attendee_list},
-          rsvp_dms_training = ${input.rsvp_dms_training},
-          rsvp_dms_tournament = ${input.rsvp_dms_tournament},
-          rsvp_dms_other = ${input.rsvp_dms_other},
-          personal_channels_split = ${input.personal_channels_split}
+      SET show_attendee_list = COALESCE(${input.show_attendee_list}::boolean, show_attendee_list),
+          rsvp_dms_training = COALESCE(${input.rsvp_dms_training}::boolean, rsvp_dms_training),
+          rsvp_dms_tournament = COALESCE(${input.rsvp_dms_tournament}::boolean, rsvp_dms_tournament),
+          rsvp_dms_other = COALESCE(${input.rsvp_dms_other}::boolean, rsvp_dms_other),
+          personal_channels_split = COALESCE(${input.personal_channels_split}::boolean, personal_channels_split)
       WHERE id = ${input.member_id}
     `,
   });
 
   const updateEventPreferences = (
     teamMemberId: TeamMember.TeamMemberId,
-    prefs: {
-      readonly showAttendeeList: boolean;
-      readonly rsvpDmsTraining: boolean;
-      readonly rsvpDmsTournament: boolean;
-      readonly rsvpDmsOther: boolean;
-      readonly personalChannelsSplit: boolean;
-    },
+    change: EventPreferencesChange,
   ) =>
     updateEventPreferencesQuery({
       member_id: teamMemberId,
-      show_attendee_list: prefs.showAttendeeList,
-      rsvp_dms_training: prefs.rsvpDmsTraining,
-      rsvp_dms_tournament: prefs.rsvpDmsTournament,
-      rsvp_dms_other: prefs.rsvpDmsOther,
-      personal_channels_split: prefs.personalChannelsSplit,
+      show_attendee_list: change.showAttendeeList ?? null,
+      rsvp_dms_training: change.rsvpDmsTraining ?? null,
+      rsvp_dms_tournament: change.rsvpDmsTournament ?? null,
+      rsvp_dms_other: change.rsvpDmsOther ?? null,
+      personal_channels_split: change.personalChannelsSplit ?? null,
     }).pipe(catchSqlErrors);
 
   // Test helper — bypasses soft-delete to exercise FK constraints.
