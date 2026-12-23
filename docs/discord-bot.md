@@ -107,11 +107,11 @@ The top-level commands registered globally include `/carpool`, `/complete`, `/ev
 
 ### /menu
 
-**Description:** Open a private, guided menu of everything the caller can do from Discord.
+**Description:** A guided menu of everything one can do from Discord. For a team admin (`team:manage`), `/menu` posts a public message in the channel: what members can do, and an **Open menu** button. The message is in the Discord server's language (`guild_locale`). For everyone else, `/menu` opens the private menu.
 
 **Permission required:** none, and no `default_member_permissions`. The menu hides the actions the caller lacks the Sideline permission for (`Guild/CheckTeamAdmin` → `permissions`). That is display only: the RPC behind each action still enforces the permission. If the lookup fails, the menu shows the actions open to every member.
 
-A team admin (`team:manage`) can post a public **Open menu** button with **Account & help → Post the menu button**. It goes to the channel the admin is in. Nothing is stored; delete the message to remove it.
+The public message is stored nowhere; delete it to remove it. An admin opens the private menu with its button. If the admin lookup fails or takes more than 2 seconds, `/menu` opens the private menu: public or private cannot change after the first answer.
 
 | Topic | Actions (permission) |
 |-------|----------------------|
@@ -119,7 +119,7 @@ A team admin (`team:manage`) can post a public **Open menu** button with **Accou
 | Activity | Log an activity · My stats · Leaderboard |
 | Money | My payments · My membership plan · Post the plan board (`finance:manage_fees`) |
 | Team | Rules quiz · Ask the assistant · Start a poll (`poll:manage`) |
-| Account & help | Log in · Complete my profile · Report a bug · Suggest an idea · Sudo, Post the menu button (`team:manage`) |
+| Account & help | Log in · Complete my profile · Report a bug · Suggest an idea · Sudo (`team:manage`) |
 
 **How it works:** most actions run the existing slash-command handler unchanged. `runCommand` in `interactions/menu.ts` gives the handler an `Interaction` with the options the command would have had, and with the picked channel as `channel_id`. A new command option therefore works in the menu only after the menu passes it. Edit and cancel have no slash command; they use `Event/GetManageableEvents`, `Event/UpdateEvent` and `Event/CancelEvent`.
 

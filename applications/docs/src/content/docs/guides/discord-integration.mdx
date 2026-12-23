@@ -43,13 +43,13 @@ See the [Channel management guide](/guides/channel-management/) for full details
 
 ## Slash commands
 
-**Not sure which command to use?** Run `/menu`. It opens a private menu with buttons for everything you can do, and it guides you step by step.
+**Not sure which command to use?** Tap **Open menu** on the menu message in your channel, or run `/menu`. You get a private menu with buttons for everything you can do, and it guides you step by step.
 
-Team admins can put an **Open menu** button in any channel: go to that channel, run `/menu`, then choose **Account & help → Post the menu button**.
+When a **team admin** runs `/menu`, Sideline posts a message that everyone in the channel sees. It says what members can do and has the **Open menu** button. It stays in the channel, so you can pin it. It uses the language of your Discord server.
 
 The bot responds to the following slash commands inside your linked Discord server:
 
-- `/menu` — open the guided menu. Only you see it, and it shows only the actions you have permission for. You can also **edit** and **cancel** events here; these two have no command of their own. An edit of a repeating training changes only that one date. Change the event type, groups and image in the web app.
+- `/menu` — open the guided menu (a team admin posts the public menu message instead). Only you see your menu, and it shows only the actions you have permission for. You can also **edit** and **cancel** events here; these two have no command of their own. An edit of a repeating training changes only that one date. Change the event type, groups and image in the web app.
 
 - `/doprava` — post a live-updating **carpool board** in the current channel so members can offer lifts and reserve seats (Czech name; English alias: `/carpool`). Requires the `carpool:manage` permission (Admin and Captain by default). See the [Carpool board guide](/guides/carpool/) for details.
 - `/event create` — create a new event (opens a modal with title, start/end time, location, and description). Times are in your team's timezone. The modal does not include a **Location URL** field — add the link via the web app after creating the event.

@@ -17,18 +17,17 @@ import { leaderboardHandler } from '~/commands/makanicko/leaderboard.js';
 import { logHandler } from '~/commands/makanicko/log.js';
 import { statsHandler } from '~/commands/makanicko/stats.js';
 import { membershipHandler } from '~/commands/membership/handler.js';
-import { menuHandler } from '~/commands/menu/handler.js';
+import { privateMenu } from '~/commands/menu/handler.js';
 import { pollHandler } from '~/commands/poll/handler.js';
 import { reportHandler } from '~/commands/report/handler.js';
 import { rulesHandler } from '~/commands/rules/handler.js';
 import { sudoHandler } from '~/commands/sudo/handler.js';
 import { generateHandler } from '~/commands/training/generate.js';
 import { resultHandler } from '~/commands/training/result.js';
-import { guildLocale, type Locale, userLocale } from '~/locale.js';
+import { type Locale, userLocale } from '~/locale.js';
 import { discordInteractionsTotal } from '~/metrics.js';
 import { buildEventModal } from '~/rest/events/buildEventModal.js';
 import {
-  buildMenuBoard,
   buildMenuHome,
   buildMenuSection,
   buildMenuStep,
@@ -483,33 +482,6 @@ const activityForm = (activityTypeId: string, locale: Locale) =>
 // Writes
 // ---------------------------------------------------------------------------
 
-/** Post the public "Open menu" button in the channel the admin is in. */
-const postBoard = (interaction: DiscordTypes.APIInteraction, caller: Caller, locale: Locale) =>
-  later(
-    interaction,
-    newReply,
-    Effect.Do.pipe(
-      Effect.bind('rpc', () => SyncRpc.asEffect()),
-      Effect.bind('rest', () => DiscordREST.asEffect()),
-      Effect.flatMap(({ rpc, rest }) =>
-        // Checked again: the button may be older than the caller's loss of the role.
-        rpc['Guild/CheckTeamAdmin'](caller).pipe(
-          Effect.flatMap(({ is_admin }) =>
-            is_admin
-              ? Effect.suspend(() =>
-                  rest.createMessage(decodeSnowflake(interaction.channel_id), {
-                    ...buildMenuBoard(guildLocale(interaction)),
-                    allowed_mentions: { parse: [] },
-                  }),
-                ).pipe(Effect.as({ content: m.bot_menu_pinned({}, { locale }) }))
-              : Effect.succeed({ content: m.bot_menu_err_not_admin({}, { locale }) }),
-          ),
-        ),
-      ),
-    ),
-    { content: m.bot_menu_err_pin({}, { locale }) },
-  );
-
 const cancelEvent = (
   interaction: DiscordTypes.APIInteraction,
   caller: Caller,
@@ -640,8 +612,6 @@ const startAction = (
       });
     case 'sudo':
       return runCommand(sudoHandler, interaction);
-    case 'pin':
-      return postBoard(interaction, caller, locale);
   }
 };
 
@@ -755,7 +725,7 @@ export const MenuComponentHandler = Interaction.asEffect().pipe(
     const value = firstValue(interaction.data);
 
     // The only button of the public message: answer with a new private menu, keep the message.
-    if (step === 'menu-open') return runCommand(menuHandler, interaction);
+    if (step === 'menu-open') return Effect.succeed(privateMenu(locale));
 
     const caller = callerOf(interaction);
     if (Option.isNone(caller)) {

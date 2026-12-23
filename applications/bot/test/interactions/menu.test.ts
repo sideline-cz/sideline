@@ -6,6 +6,7 @@ import { Interaction, ModalSubmitData } from 'dfx/Interactions/index';
 import * as DiscordTypes from 'dfx/types';
 import { Effect, Layer, Option } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
+import { menuHandler } from '~/commands/menu/handler.js';
 import { MenuComponentHandler, MenuModalHandler } from '~/interactions/menu.js';
 import { buildMenuHome, buildMenuSection } from '~/rest/menu/buildMenu.js';
 import { SyncRpc } from '~/services/SyncRpc.js';
@@ -297,20 +298,23 @@ describe('menu flows', () => {
     expect(done.reply.embeds[0].description).toContain('Training');
   });
 
-  it('posts the public button only for a team admin', async () => {
-    const pin = (is_admin: boolean) =>
-      run(
-        { custom_id: 'menu-do:pin' },
-        { 'Guild/CheckTeamAdmin': () => Effect.succeed({ team_id: Option.none(), is_admin }) },
-      );
-    const denied = await pin(false);
-    expect(denied.rest.some((c) => c.method === 'createMessage')).toBe(false);
-    const posted = (await pin(true)).rest.find((c) => c.method === 'createMessage');
-    expect(posted?.args[0]).toBe(HERE);
-    expect(buttonsOf(posted?.args[1])[0]).toMatchObject({
-      custom_id: 'menu-open',
-      label: 'Open menu',
+  it('/menu posts a public message in the server language only for a team admin', async () => {
+    const menu = (rpc: Parameters<typeof run>[1]) => run({}, rpc, menuHandler);
+    const check = (is_admin: boolean) => ({
+      'Guild/CheckTeamAdmin': () => Effect.succeed({ team_id: Option.none(), is_admin }),
     });
+    const { data } = (await menu(check(true))).response;
+    expect(data.flags).toBeUndefined();
+    expect(buttonsOf(data)).toMatchObject([{ custom_id: 'menu-open', label: 'Open menu' }]);
+    expect(data.embeds[0].description).toContain('My upcoming events');
+    expect(data.embeds[0].description).not.toContain('Create an event');
+
+    // A member, and an admin whose lookup failed: the private menu.
+    for (const rpc of [check(false), {}]) {
+      const { response } = await menu(rpc);
+      expect(response.data.flags).toBe(DiscordTypes.MessageFlags.Ephemeral);
+      expect(buttonsOf(response.data)[0]?.custom_id).toBe('menu-nav:events');
+    }
   });
 
   it('shows an error, never a hanging reply, when the server fails', async () => {

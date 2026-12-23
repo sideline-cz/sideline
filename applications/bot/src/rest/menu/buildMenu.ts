@@ -119,12 +119,6 @@ const SECTIONS = {
         description: m.bot_menu_sudo_desc,
         permission: 'team:manage',
       },
-      {
-        id: 'pin',
-        label: m.bot_menu_pin,
-        description: m.bot_menu_pin_desc,
-        permission: 'team:manage',
-      },
     ],
   },
 } as const satisfies Record<
@@ -161,12 +155,24 @@ export const sectionOf = (action: MenuActionId): MenuSection =>
     SECTIONS[key].actions.some((a) => a.id === action),
   ) ?? 'events';
 
-/** The public message with the one button. */
+/** What every member can do, one line per topic. Permission-only actions stay out: the message is
+ *  the same for everyone. */
+const boardTopics = (locale: Locale) =>
+  Object.values(SECTIONS)
+    .map((section: { readonly title: Message; readonly actions: ReadonlyArray<MenuAction> }) => {
+      const labels = section.actions
+        .filter((a) => a.permission === undefined)
+        .map((a) => a.label({}, { locale }));
+      return `**${section.title({}, { locale })}**\n${labels.join('\n')}`;
+    })
+    .join('\n\n');
+
+/** The public message: what the menu is for, and the one button. */
 export const buildMenuBoard = (locale: Locale) => ({
   embeds: [
     {
       title: m.bot_menu_board_title({}, { locale }),
-      description: m.bot_menu_board_body({}, { locale }),
+      description: m.bot_menu_board_body({ topics: boardTopics(locale) }, { locale }),
       color: COLOR,
     },
   ],
