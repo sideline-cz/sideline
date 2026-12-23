@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.63.0
+
+### 🚀 Features
+- personal settings in the Discord /menu (#877)
+
 ## 0.62.0
 
 ### 🚀 Features
