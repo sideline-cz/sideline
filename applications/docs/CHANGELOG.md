@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+
+### 🚀 Features
+- /menu posts a public message that stays in the channel (#876)
+- guided /menu in Discord, with edit and cancel for events (#875)
+
 ## 0.33.0
 
 ### 🚀 Features
