@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.96.0
+
+### 🚀 Features
+- guided /menu in Discord, with edit and cancel for events (#875)
+
 ## 0.95.0
 
 ### 🚀 Features
