@@ -134,6 +134,43 @@ export class CreateEventResult extends Schema.Class<CreateEventResult>('CreateEv
   title: Schema.String,
 }) {}
 
+/**
+ * One event the caller may edit or cancel, with everything the bot's edit form prefills.
+ * `start_at` / `end_at` are the exact text the form shows: team-local `YYYY-MM-DD HH:mm`, or
+ * `YYYY-MM-DD` for an all-day event. `Event/UpdateEvent` accepts the same format back.
+ */
+export class ManageableEvent extends Schema.Class<ManageableEvent>('ManageableEvent')({
+  event_id: EventId,
+  title: Schema.String,
+  start_at: Schema.String,
+  end_at: Schema.OptionFromNullOr(Schema.String),
+  location: Schema.OptionFromNullOr(Schema.String),
+  description: Schema.OptionFromNullOr(Schema.String),
+  all_day: Schema.Boolean,
+}) {}
+
+export class ManageEventNotMember extends Schema.TaggedErrorClass<ManageEventNotMember>()(
+  'ManageEventNotMember',
+  {},
+) {}
+
+export class ManageEventForbidden extends Schema.TaggedErrorClass<ManageEventForbidden>()(
+  'ManageEventForbidden',
+  {},
+) {}
+
+/** Gone, cancelled, or already started. */
+export class ManageEventNotOpen extends Schema.TaggedErrorClass<ManageEventNotOpen>()(
+  'ManageEventNotOpen',
+  {},
+) {}
+
+/** Unreadable date text, or an end before the start. */
+export class ManageEventInvalidDate extends Schema.TaggedErrorClass<ManageEventInvalidDate>()(
+  'ManageEventInvalidDate',
+  {},
+) {}
+
 export class GuildEventListEntry extends Schema.Class<GuildEventListEntry>('GuildEventListEntry')({
   event_id: Schema.String,
   title: Schema.String,

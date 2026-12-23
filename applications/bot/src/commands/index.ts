@@ -8,6 +8,7 @@ import { InfoCommand } from '~/commands/info/index.js';
 import { LoginCommand } from '~/commands/login/index.js';
 import { MakanickoCommand } from '~/commands/makanicko/index.js';
 import { MembershipCommand } from '~/commands/membership/index.js';
+import { MenuCommand } from '~/commands/menu/index.js';
 import { PollCommand } from '~/commands/poll/index.js';
 import { ReportCommand } from '~/commands/report/index.js';
 import { RulesCommand } from '~/commands/rules/index.js';
@@ -32,4 +33,5 @@ export const commandBuilder = Ix.builder
   .add(CompleteCommand)
   .add(ReportCommand)
   .add(MembershipCommand)
-  .add(AssistantCommand);
+  .add(AssistantCommand)
+  .add(MenuCommand);

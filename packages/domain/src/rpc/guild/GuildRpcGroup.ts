@@ -380,6 +380,10 @@ export const GuildRpcGroup = RpcGroup.make(
     success: Schema.Struct({
       team_id: Schema.OptionFromNullOr(TeamId),
       is_admin: Schema.Boolean,
+      // The `/menu` command shows only the actions the caller may run. Optional: the bot ships
+      // before the server. Plain strings, not `Role.Permission`: an old bot must not fail to
+      // decode (and break `/sudo`) when a newer server knows one more permission.
+      permissions: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
   }),
   // Begins (or restarts) a `/sudo` session for a caller in a guild: persists the

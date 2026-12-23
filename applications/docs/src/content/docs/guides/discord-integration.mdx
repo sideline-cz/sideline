@@ -43,10 +43,16 @@ See the [Channel management guide](/guides/channel-management/) for full details
 
 ## Slash commands
 
+**Not sure which command to use?** Run `/menu`. It opens a private menu with buttons for everything you can do, and it guides you step by step.
+
+Team admins can put an **Open menu** button in any channel: go to that channel, run `/menu`, then choose **Account & help → Post the menu button**.
+
 The bot responds to the following slash commands inside your linked Discord server:
 
+- `/menu` — open the guided menu. Only you see it, and it shows only the actions you have permission for. You can also **edit** and **cancel** events here; these two have no command of their own. An edit of a repeating training changes only that one date. Change the event type, groups and image in the web app.
+
 - `/doprava` — post a live-updating **carpool board** in the current channel so members can offer lifts and reserve seats (Czech name; English alias: `/carpool`). Requires the `carpool:manage` permission (Admin and Captain by default). See the [Carpool board guide](/guides/carpool/) for details.
-- `/event create` — create a new event (opens a modal with title, start/end time, location, and description). The modal does not include a **Location URL** field — add the link via the web app after creating the event.
+- `/event create` — create a new event (opens a modal with title, start/end time, location, and description). Times are in your team's timezone. The modal does not include a **Location URL** field — add the link via the web app after creating the event.
 - `/event list` — show your upcoming events with RSVP buttons, visible only to you.
 - `/event overview` — post a persistent "Show My Events" button in the current channel (requires Manage Server permission).
 - `/finance status` — check your outstanding fees. The bot replies with an ephemeral embed showing each unpaid or overdue fee with the amount owed and due date. See the [Finances guide](/guides/finances/) for details.

@@ -30,7 +30,7 @@ The bot is built with **dfx**, an Effect-native Discord framework. It connects t
 
 ## Slash Commands
 
-Twelve top-level commands are registered globally: `/carpool`, `/complete`, `/event`, `/finance`, `/info`, `/makanicko`, `/membership`, `/poll`, `/sudo`, `/summarize`, `/summon`, and `/training`. `/event`, `/finance`, `/makanicko`, and `/training` each have sub-commands. `/event` has three sub-commands: `create`, `list`, and `refresh`.
+The top-level commands registered globally include `/carpool`, `/complete`, `/event`, `/finance`, `/info`, `/makanicko`, `/membership`, `/menu`, `/poll`, `/sudo`, `/summarize`, `/summon`, and `/training`. `/event`, `/finance`, `/makanicko`, and `/training` each have sub-commands. `/event` has three sub-commands: `create`, `list`, and `refresh`.
 
 ### /carpool
 
@@ -102,6 +102,32 @@ Twelve top-level commands are registered globally: `/carpool`, `/complete`, `/ev
 - `applications/bot/src/commands/membership/index.ts`
 - `applications/bot/src/commands/membership/handler.ts`
 - `applications/bot/src/rest/membership/buildMembershipBoard.ts`
+
+---
+
+### /menu
+
+**Description:** Open a private, guided menu of everything the caller can do from Discord.
+
+**Permission required:** none, and no `default_member_permissions`. The menu hides the actions the caller lacks the Sideline permission for (`Guild/CheckTeamAdmin` → `permissions`). That is display only: the RPC behind each action still enforces the permission. If the lookup fails, the menu shows the actions open to every member.
+
+A team admin (`team:manage`) can post a public **Open menu** button with **Account & help → Post the menu button**. It goes to the channel the admin is in. Nothing is stored; delete the message to remove it.
+
+| Topic | Actions (permission) |
+|-------|----------------------|
+| Events | My upcoming events · Create (`event:create`) · Edit (`event:edit`) · Cancel (`event:cancel`) · Carpool (`carpool:manage`) · Training result, Generate teams (`member:edit`) |
+| Activity | Log an activity · My stats · Leaderboard |
+| Money | My payments · My membership plan · Post the plan board (`finance:manage_fees`) |
+| Team | Rules quiz · Ask the assistant · Start a poll (`poll:manage`) |
+| Account & help | Log in · Complete my profile · Report a bug · Suggest an idea · Sudo, Post the menu button (`team:manage`) |
+
+**How it works:** most actions run the existing slash-command handler unchanged. `runCommand` in `interactions/menu.ts` gives the handler an `Interaction` with the options the command would have had, and with the picked channel as `channel_id`. A new command option therefore works in the menu only after the menu passes it. Edit and cancel have no slash command; they use `Event/GetManageableEvents`, `Event/UpdateEvent` and `Event/CancelEvent`.
+
+**Source files:**
+- `applications/bot/src/commands/menu/`
+- `applications/bot/src/interactions/menu.ts`
+- `applications/bot/src/rest/menu/buildMenu.ts` — the list of topics and actions
+- `applications/bot/src/rest/events/buildEventModal.ts` — the event form, shared with `/event create`
 
 ---
 
@@ -406,7 +432,9 @@ Maximum duration: 10 years (3 650 days). Out-of-range or zero-value inputs retur
 |-----------|----------------------|
 | `CreateEventNotMember` | Not a member of this team |
 | `CreateEventForbidden` | Missing permission to create events |
-| `CreateEventInvalidDate` | Invalid date format |
+| `CreateEventInvalidDate` | Invalid date format (start or end) |
+
+The server reads the start and end as wall-clock time in the team's timezone (`team_settings.timezone`).
 
 **Source files:**
 - `applications/bot/src/commands/event/create.ts`
@@ -1603,6 +1631,30 @@ Disabled on the board itself when the team has no plans or selection has closed 
 
 ---
 
+### Menu buttons, selects and forms — `menu-*`
+
+One component handler and one modal handler serve the whole menu. The `custom_id` carries all state.
+
+| Custom ID | Control | Effect |
+|-----------|---------|--------|
+| `menu-open` | Button on the public message | New ephemeral menu |
+| `menu-nav:{home\|topic}` | Button | Redraw the menu |
+| `menu-do:{action}` | Button | Start an action |
+| `menu-pick:{action}` | Select | Event type, activity, training or event picked |
+| `menu-training:{eventTypeId}` | Select | Training type picked → event form |
+| `menu-channel:{carpool\|poll\|plan-board}` | Channel select | Channel picked. Refused unless the caller has View Channel and Send Messages there (from the interaction's `resolved` data) |
+| `menu-poll:{channelId}:{0\|1}` | Button | One or several answers → poll form |
+| `menu-cancel:{eventId}` | Button | Confirmed cancel |
+| `menu-poll-form:{channelId}:{0\|1}`, `menu-log:{activityTypeId}`, `menu-edit:{eventId}` | Modal | Poll, activity log, event edit |
+
+Steps that need an RPC answer `DEFERRED_UPDATE_MESSAGE` and redraw from a detached fiber. The edit form is the exception: a `MODAL` cannot be deferred, so its one lookup has a 2-second budget.
+
+An event description longer than 4000 characters does not fit a Discord form. The edit form then leaves the field out, and the server keeps the stored text.
+
+**Source file:** `applications/bot/src/interactions/menu.ts`
+
+---
+
 ### Profile Verify Button — `profile-verify`
 
 The single, stateless entry point into the profile-completion modal for every non-`/complete` surface: the blocked-action ephemerals (see "Profile-Completeness Gate" above), the welcome message's verify field, and the pinned card in the `#start-here` verification channel.
@@ -2303,6 +2355,9 @@ As of the remove-global-events-board Release A, the bot no longer calls the shar
 | `Event/MarkEventProcessed` | Acknowledge successful processing |
 | `Event/MarkEventFailed` | Record a processing failure |
 | `Event/CreateEvent` | Create a new event (from `/event create`). `event_type` (the `kind`) stays required for bot→server compatibility during a rolling deploy; `event_type_id` is optional |
+| `Event/GetManageableEvents` | The caller's next open events they may edit or cancel (`action`), at most 25; `event_id` narrows to one. Date text is team-local |
+| `Event/UpdateEvent` | Save the Discord edit form (title, start, end, location, description). Same guard and write as the web (`services/EventWrites.ts`). An absent `description` means unchanged |
+| `Event/CancelEvent` | Cancel an event from Discord. Same guard, write and notifications as the web |
 | `Event/GetEventTypesByGuild` | Fetch a team's active event types (`EventTypeChoice[]`: `id`, `kind`, `name`) for the `/event create` `type` autocomplete and for resolving a submitted id back to its `kind` |
 | `Event/GetUpcomingGuildEvents` | Fetch paginated upcoming events (guild-scoped, no per-user RSVP data; used by the event sync worker embed builder) |
 | `Event/GetUpcomingEventsForUser` | Fetch paginated (`limit`/`offset`) upcoming events with the invoking user's RSVP status; used by `/event list`. Each entry carries `my_response` (the true stored response, `yes`/`no`/`maybe`/`coming_later`) and `maybe_count`/`coming_later_count` counted separately. `UpcomingRsvpButton`/`UpcomingClearMessageButton`/`UpcomingRsvpModal` use the unpaginated `Guild/GetAllUpcomingEventsForUser` instead, not this RPC |

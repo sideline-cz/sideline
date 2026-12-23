@@ -38,6 +38,7 @@ import {
   MembershipOpenButtonReg,
   MembershipPlanButtonReg,
 } from './membership.js';
+import { MenuComponent, MenuModal } from './menu.js';
 import {
   PollAddButtonReg,
   PollAddModalReg,
@@ -122,4 +123,6 @@ export const interactionBuilder = Ix.builder
   .add(MembershipMineButtonReg)
   .add(MembershipPlanButtonReg)
   .add(AssistantConfirmButton)
-  .add(AssistantRejectButton);
+  .add(AssistantRejectButton)
+  .add(MenuComponent)
+  .add(MenuModal);

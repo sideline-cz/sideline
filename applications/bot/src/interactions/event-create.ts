@@ -13,7 +13,7 @@ import { SyncRpc } from '~/services/SyncRpc.js';
 const decodeSnowflake = Schema.decodeUnknownSync(DiscordSchemas.Snowflake);
 const decodeTrainingTypeId = Schema.decodeUnknownSync(TrainingType.TrainingTypeId);
 
-const modalValueOption = (
+export const modalValueOption = (
   submission: Discord.APIModalSubmission,
   customId: string,
 ): Option.Option<string> => {

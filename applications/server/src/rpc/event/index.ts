@@ -23,7 +23,7 @@ import {
   Metric,
   Option,
   Schema,
-  type ServiceMap,
+  ServiceMap,
 } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/unstable/sql';
 import { rsvpSubmissionsTotal } from '~/metrics.js';
@@ -38,6 +38,7 @@ import { EventTypesRepository } from '~/repositories/EventTypesRepository.js';
 import { eventDayOrder, eventVisibleNow } from '~/repositories/eventVisibility.js';
 import { GroupsRepository } from '~/repositories/GroupsRepository.js';
 import { resolvedLockHours } from '~/repositories/lockResolution.js';
+import { NotificationsRepository } from '~/repositories/NotificationsRepository.js';
 import { TeamMembersRepository } from '~/repositories/TeamMembersRepository.js';
 import { TeamSettingsRepository } from '~/repositories/TeamSettingsRepository.js';
 import { TeamsRepository } from '~/repositories/TeamsRepository.js';
@@ -49,12 +50,14 @@ import {
   attendingGenderCountsFor,
   foldAttendingGenderCounts,
 } from '~/utils/attendingGenderCounts.js';
+import { parseLocalDateTime } from '~/utils/eventDateText.js';
 import { requireCompleteProfile } from '~/utils/requireCompleteProfile.js';
 import {
   isLeavingRequiredNoteResponse,
   isRsvpMessageRequiredAndMissing,
 } from '~/utils/rsvpMessageRequired.js';
 import { constructEvent } from './events.js';
+import { cancelEvent, getManageableEvents, updateEvent } from './manage.js';
 
 class NoChanges extends Data.TaggedError('NoChanges')<{
   count: 0;
@@ -115,36 +118,12 @@ class UserLookupResult extends Schema.Class<UserLookupResult>('UserLookupResult'
   team_member_id: TeamMember.TeamMemberId,
 }) {}
 
-const parseDateTime = (input: string): Option.Option<DateTime.Utc> => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})$/.exec(input.trim());
-  if (!match) return Option.none();
-  const [, yearStr, monthStr, dayStr, hourStr, minuteStr] = match;
-  const year = Number.parseInt(yearStr, 10);
-  const month = Number.parseInt(monthStr, 10);
-  const day = Number.parseInt(dayStr, 10);
-  const hour = Number.parseInt(hourStr, 10);
-  const minute = Number.parseInt(minuteStr, 10);
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59)
-    return Option.none();
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, 0, 0));
-  if (Number.isNaN(date.getTime())) return Option.none();
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() + 1 !== month ||
-    date.getUTCDate() !== day ||
-    date.getUTCHours() !== hour ||
-    date.getUTCMinutes() !== minute
-  )
-    return Option.none();
-  return Option.some(DateTime.fromDateUnsafe(date));
-};
-
 const createEvent = (
   sql: SqlClient.SqlClient,
   events: ServiceMap.Service.Shape<typeof EventsRepository>,
   members: ServiceMap.Service.Shape<typeof TeamMembersRepository>,
   trainingTypes: ServiceMap.Service.Shape<typeof TrainingTypesRepository>,
-  _mappingRepo: ServiceMap.Service.Shape<typeof DiscordChannelMappingRepository>,
+  teamSettings: ServiceMap.Service.Shape<typeof TeamSettingsRepository>,
   input: {
     readonly guild_id: Discord.Snowflake;
     readonly discord_user_id: Discord.Snowflake;
@@ -215,15 +194,30 @@ const createEvent = (
         ? Effect.void
         : Effect.fail(new EventRpcModels.CreateEventForbidden()),
     ),
-    Effect.bind('parsedStartAt', () => Effect.fromOption(parseDateTime(input.start_at))),
+    // The form text is the team's wall clock, never UTC.
+    Effect.bind('timezone', ({ teamId }) =>
+      teamSettings.findByTeamId(teamId).pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => 'Europe/Prague',
+            onSome: (settings) => settings.timezone,
+          }),
+        ),
+      ),
+    ),
+    Effect.bind('parsedStartAt', ({ timezone }) =>
+      Effect.fromOption(parseLocalDateTime(input.start_at, timezone)),
+    ),
     Effect.catchTag('NoSuchElementError', () =>
       Effect.fail(new EventRpcModels.CreateEventInvalidDate()),
     ),
-    Effect.bind('parsedEndAt', () =>
+    Effect.bind('parsedEndAt', ({ timezone }) =>
       input.end_at.pipe(
-        Option.map(parseDateTime),
+        Option.map((text) => parseLocalDateTime(text, timezone)),
         Option.map(Option.map(Effect.succeed)),
-        Option.map(Option.getOrElse(() => Effect.fail(new EventRpcModels.CreateEventForbidden()))),
+        Option.map(
+          Option.getOrElse(() => Effect.fail(new EventRpcModels.CreateEventInvalidDate())),
+        ),
         Options.extractEffect,
       ),
     ),
@@ -343,6 +337,28 @@ const createEvent = (
     ),
   );
 
+/** The repositories `./manage.ts` needs. Bound from the gathered services so the handlers' own
+ *  requirements stay empty and nothing leaks into `run.ts`. */
+const eventWriteServices = (svc: {
+  readonly events: ServiceMap.Service.Shape<typeof EventsRepository>;
+  readonly rsvps: ServiceMap.Service.Shape<typeof EventRsvpsRepository>;
+  readonly members: ServiceMap.Service.Shape<typeof TeamMembersRepository>;
+  readonly groups: ServiceMap.Service.Shape<typeof GroupsRepository>;
+  readonly trainingTypesRepo: ServiceMap.Service.Shape<typeof TrainingTypesRepository>;
+  readonly teamsRepo: ServiceMap.Service.Shape<typeof TeamsRepository>;
+  readonly teamSettings: ServiceMap.Service.Shape<typeof TeamSettingsRepository>;
+  readonly notifications: ServiceMap.Service.Shape<typeof NotificationsRepository>;
+}) =>
+  ServiceMap.make(EventsRepository, svc.events).pipe(
+    ServiceMap.add(EventRsvpsRepository, svc.rsvps),
+    ServiceMap.add(TeamMembersRepository, svc.members),
+    ServiceMap.add(GroupsRepository, svc.groups),
+    ServiceMap.add(TrainingTypesRepository, svc.trainingTypesRepo),
+    ServiceMap.add(TeamsRepository, svc.teamsRepo),
+    ServiceMap.add(TeamSettingsRepository, svc.teamSettings),
+    ServiceMap.add(NotificationsRepository, svc.notifications),
+  );
+
 // ---------------------------------------------------------------------------
 // All services gathered upfront; handlers are built in a single Effect.map step
 // to avoid TypeScript's TS2589 "type instantiation excessively deep" error that
@@ -365,6 +381,7 @@ export const EventsRpcLive = EventRpcGroup.EventRpcGroup.toLayer(
     eventRosters: EventRostersRepository.asEffect(),
     rosterRequests: EventRosterRequestsRepository.asEffect(),
     provisioning: EventRosterProvisioningService.asEffect(),
+    notifications: NotificationsRepository.asEffect(),
   }).pipe(
     Effect.map((svc) => ({
       'Event/GetUnprocessedEvents': ({ limit }: { readonly limit: number }) =>
@@ -1285,9 +1302,18 @@ export const EventsRpcLive = EventRpcGroup.EventRpcGroup.toLayer(
           svc.events,
           svc.members,
           svc.trainingTypesRepo,
-          svc.mappingRepo,
+          svc.teamSettings,
           input,
         ),
+
+      'Event/GetManageableEvents': (input: Parameters<typeof getManageableEvents>[0]) =>
+        getManageableEvents(input).pipe(Effect.provide(eventWriteServices(svc))),
+
+      'Event/UpdateEvent': (input: Parameters<typeof updateEvent>[0]) =>
+        updateEvent(input).pipe(Effect.provide(eventWriteServices(svc))),
+
+      'Event/CancelEvent': (input: Parameters<typeof cancelEvent>[0]) =>
+        cancelEvent(input).pipe(Effect.provide(eventWriteServices(svc))),
 
       'Event/GetChannelDivider': ({
         discord_channel_id,
@@ -1911,4 +1937,7 @@ export const EventsRpcLive = EventRpcGroup.EventRpcGroup.toLayer(
   // Provided internally (never listed as an external `AppLive` dependency of this RPC group)
   // so existing tests that build a custom layer stack for `EventsRpcLive` don't all need a new
   // `EventTypesRepository` mock just because one new handler (`GetEventTypesByGuild`) needs it.
-).pipe(Layer.provide(EventTypesRepository.Default));
+  // `NotificationsRepository` (`CancelEvent`) is provided here for the same reason.
+).pipe(
+  Layer.provide(Layer.mergeAll(EventTypesRepository.Default, NotificationsRepository.Default)),
+);

@@ -1263,6 +1263,7 @@ export const GuildsRpcLive = Effect.Do.pipe(
                       onSome: (membership) => ({
                         team_id: Option.some(team.id),
                         is_admin: membership.permissions.includes('team:manage'),
+                        permissions: membership.permissions,
                       }),
                     }),
                   ),
