@@ -7,7 +7,7 @@ This page lists user-visible changes to Sideline. For developer-level release no
 
 ## 2026-12-23 — New: a guided menu in Discord
 
-Run `/menu` in Discord to see everything you can do there, as buttons. The menu guides you step by step and shows only what you have permission for. You can now also edit and cancel events from Discord. Team admins can post an **Open menu** button in any channel.
+Run `/menu` in Discord to see everything you can do there, as buttons. The menu guides you step by step and shows only what you have permission for. You can now also edit and cancel events from Discord. When a team admin runs `/menu`, Sideline posts a message for everyone, with an **Open menu** button. It stays in the channel.
 
 Event times you type in Discord are now read in your team's timezone. Before, `/event create` read them as UTC.
 
