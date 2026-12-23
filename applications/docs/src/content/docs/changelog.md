@@ -5,6 +5,12 @@ description: User-facing changes to Sideline.
 
 This page lists user-visible changes to Sideline. For developer-level release notes, see the GitHub repository.
 
+## 2026-12-23 — New: a guided menu in Discord
+
+Run `/menu` in Discord to see everything you can do there, as buttons. The menu guides you step by step and shows only what you have permission for. You can now also edit and cancel events from Discord. Team admins can post an **Open menu** button in any channel.
+
+Event times you type in Discord are now read in your team's timezone. Before, `/event create` read them as UTC.
+
 ## 2026-12-10 — New: one member can pay for another
 
 A treasurer can now set a **payer** for a member, for example a parent for a child. Open the member's profile and use **Paid by** in the Finances section. A payment on the payer's variable symbol pays the fees of everyone in the group, oldest first, and any overpayment becomes the payer's credit. **My payments** and `/finance` show the whole group. A linked member's own variable symbol still pays only her own fees. In a group, reminder DMs and per-fee QR codes are not shown; use the payer's top-up code. The link clears when either member is deactivated. `/finance` now works only in a server channel, not in a direct message. See [Letting one member pay for another](/guides/finances/#letting-one-member-pay-for-another).

@@ -1,11 +1,11 @@
 import { Event } from '@sideline/domain';
 import * as m from '@sideline/i18n/messages';
-import { UI } from 'dfx';
 import * as Ix from 'dfx/Interactions/index';
 import { Interaction } from 'dfx/Interactions/index';
 import * as DiscordTypes from 'dfx/types';
 import { Array, Effect, Option, pipe, Schema } from 'effect';
 import { userLocale } from '~/locale.js';
+import { buildEventModal } from '~/rest/events/buildEventModal.js';
 
 const isValidUuid = (s: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -62,60 +62,11 @@ export const createHandler = Interaction.asEffect().pipe(
 
     return Ix.response({
       type: DiscordTypes.InteractionCallbackTypes.MODAL,
-      data: {
-        custom_id: `event-create:${eventTypeId.value}:${trainingTypeId}`,
-        title: m.bot_event_modal_title({}, { locale }),
-        components: [
-          UI.row([
-            UI.textInput({
-              custom_id: 'event_title',
-              label: m.bot_event_title_label({}, { locale }),
-              style: DiscordTypes.TextInputStyleTypes.SHORT,
-              required: true,
-              max_length: 100,
-            }),
-          ]),
-          UI.row([
-            UI.textInput({
-              custom_id: 'event_start',
-              label: m.bot_event_start_label({}, { locale }),
-              style: DiscordTypes.TextInputStyleTypes.SHORT,
-              required: true,
-              placeholder: m.bot_event_start_placeholder({}, { locale }),
-              max_length: 16,
-            }),
-          ]),
-          UI.row([
-            UI.textInput({
-              custom_id: 'event_end',
-              label: m.bot_event_end_label({}, { locale }),
-              style: DiscordTypes.TextInputStyleTypes.SHORT,
-              required: false,
-              placeholder: m.bot_event_end_placeholder({}, { locale }),
-              max_length: 16,
-            }),
-          ]),
-          UI.row([
-            UI.textInput({
-              custom_id: 'event_location',
-              label: m.bot_event_location_label({}, { locale }),
-              style: DiscordTypes.TextInputStyleTypes.SHORT,
-              required: false,
-              placeholder: m.bot_event_location_placeholder({}, { locale }),
-              max_length: 200,
-            }),
-          ]),
-          UI.row([
-            UI.textInput({
-              custom_id: 'event_description',
-              label: m.bot_event_description_label({}, { locale }),
-              style: DiscordTypes.TextInputStyleTypes.PARAGRAPH,
-              required: false,
-              max_length: 1000,
-            }),
-          ]),
-        ],
-      },
+      data: buildEventModal(
+        `event-create:${eventTypeId.value}:${trainingTypeId}`,
+        m.bot_event_modal_title({}, { locale }),
+        locale,
+      ),
     });
   }),
 );

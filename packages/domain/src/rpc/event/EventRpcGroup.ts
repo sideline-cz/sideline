@@ -34,6 +34,11 @@ import {
   GuildEventListEntry,
   GuildEventListResult,
   GuildNotFound,
+  ManageableEvent,
+  ManageEventForbidden,
+  ManageEventInvalidDate,
+  ManageEventNotMember,
+  ManageEventNotOpen,
   MovedEventRow,
   NotOwnerGroupMember,
   RosterNotFoundForLink,
@@ -189,6 +194,47 @@ export const EventRpcGroup = RpcGroup.make(
     },
     success: CreateEventResult,
     error: Schema.Union([CreateEventNotMember, CreateEventForbidden, CreateEventInvalidDate]),
+  }),
+  // The upcoming events the caller may edit / cancel, soonest first, at most 25 (one Discord
+  // select). `event_id` narrows the result to that one event.
+  Rpc.make('GetManageableEvents', {
+    payload: {
+      guild_id: Discord.Snowflake,
+      discord_user_id: Discord.Snowflake,
+      action: Schema.Literals(['edit', 'cancel']),
+      event_id: Schema.OptionFromNullOr(Event.EventId),
+    },
+    success: Schema.Array(ManageableEvent),
+    error: ManageEventNotMember,
+  }),
+  Rpc.make('UpdateEvent', {
+    payload: {
+      guild_id: Discord.Snowflake,
+      discord_user_id: Discord.Snowflake,
+      event_id: Event.EventId,
+      title: Schema.NonEmptyString,
+      start_at: Schema.String,
+      end_at: Schema.OptionFromNullOr(Schema.String),
+      location: Schema.OptionFromNullOr(Schema.String),
+      // Absent = leave unchanged (the text was too long for a Discord form); null = clear.
+      description: Schema.OptionFromOptionalKey(Schema.OptionFromNullOr(Schema.String)),
+    },
+    success: Schema.Struct({ title: Schema.String }),
+    error: Schema.Union([
+      ManageEventNotMember,
+      ManageEventForbidden,
+      ManageEventNotOpen,
+      ManageEventInvalidDate,
+    ]),
+  }),
+  Rpc.make('CancelEvent', {
+    payload: {
+      guild_id: Discord.Snowflake,
+      discord_user_id: Discord.Snowflake,
+      event_id: Event.EventId,
+    },
+    success: Schema.Struct({ title: Schema.String }),
+    error: Schema.Union([ManageEventNotMember, ManageEventForbidden, ManageEventNotOpen]),
   }),
   Rpc.make('GetChannelDivider', {
     payload: { discord_channel_id: Discord.Snowflake },

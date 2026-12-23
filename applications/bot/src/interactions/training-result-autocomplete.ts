@@ -1,4 +1,4 @@
-import { Discord as DiscordSchemas } from '@sideline/domain';
+import { Discord as DiscordSchemas, type EventRpcModels } from '@sideline/domain';
 import * as Ix from 'dfx/Interactions/index';
 import { FocusedOptionContext, Interaction } from 'dfx/Interactions/index';
 import * as DiscordTypes from 'dfx/types';
@@ -16,6 +16,29 @@ const formatDateLabel = (dt: DateTime.Utc): string => {
   const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(d.getUTCDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+};
+
+/** Loggable trainings matching `query`, at most 25. Shared with the `/menu` picker. */
+export const trainingChoices = (
+  events: ReadonlyArray<EventRpcModels.GuildEventListEntry>,
+  query: string,
+) => {
+  const queryLower = query.toLowerCase();
+
+  return pipe(
+    [...events],
+    Array.filter((e) => {
+      if (queryLower === '') return true;
+      const dateLabel = formatDateLabel(e.start_at);
+      return e.title.toLowerCase().includes(queryLower) || dateLabel.includes(queryLower);
+    }),
+    Array.take(25),
+    Array.map((e) => {
+      const dateLabel = formatDateLabel(e.start_at);
+      const label = `${dateLabel} · ${e.title}`.slice(0, 100);
+      return { name: label, value: e.event_id };
+    }),
+  );
 };
 
 export const TrainingResultAutocomplete = Ix.autocomplete(
@@ -48,24 +71,7 @@ export const TrainingResultAutocomplete = Ix.autocomplete(
       return rpc['Event/GetLoggableTrainingEvents']({
         guild_id: decodeSnowflake(guildId),
       }).pipe(
-        Effect.map((events) => {
-          const queryLower = query.toLowerCase();
-
-          return pipe(
-            [...events],
-            Array.filter((e) => {
-              if (queryLower === '') return true;
-              const dateLabel = formatDateLabel(e.start_at);
-              return e.title.toLowerCase().includes(queryLower) || dateLabel.includes(queryLower);
-            }),
-            Array.take(25),
-            Array.map((e) => {
-              const dateLabel = formatDateLabel(e.start_at);
-              const label = `${dateLabel} · ${e.title}`.slice(0, 100);
-              return { name: label, value: e.event_id };
-            }),
-          );
-        }),
+        Effect.map((events) => trainingChoices(events, query)),
         Effect.tapError((err) => Effect.logError('[training-result-autocomplete] RPC error', err)),
         Effect.catchTag('GuildNotFound', () =>
           Effect.succeed<ReadonlyArray<{ name: string; value: string }>>([]),
