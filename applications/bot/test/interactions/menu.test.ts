@@ -352,6 +352,9 @@ describe('menu flows', () => {
       },
     );
     expect(buttonsOf(noChannels.reply)[0]?.custom_id).toBe('menu-set:dm-training:0');
+    const hint = 'nepoužívá osobní kanály';
+    expect(JSON.stringify(noChannels.reply)).toContain(hint);
+    expect(JSON.stringify(reply)).not.toContain(hint);
   });
 
   it('saves only the setting that was clicked', async () => {

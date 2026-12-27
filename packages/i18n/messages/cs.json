@@ -1000,6 +1000,7 @@
   "bot_menu_settings_language": "🌐 Jazyk",
   "bot_menu_settings_language_desc": "Jazyk webové aplikace",
   "bot_menu_settings_channels_help": "Tři kanály rozdělí tvé události na tréninky, turnaje a zápasy a všechno ostatní.",
+  "bot_menu_settings_channels_off": "Tvůj tým nepoužívá osobní kanály s událostmi. Správce je může zapnout ve webové aplikaci v nastavení týmu.",
   "bot_menu_settings_reminders_help": "Když se blíží událost a nemáš u ní odpověď, dostaneš soukromou zprávu.",
   "bot_menu_settings_tap": "Změníš to klepnutím na tlačítko.",
   "bot_menu_settings_language_body": "Vyber jazyk webové aplikace a tvých oznámení v ní. Zelený je ten současný.\n\nToto menu používá jazyk tvé aplikace Discord.",

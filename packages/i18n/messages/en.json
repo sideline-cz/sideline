@@ -1000,6 +1000,7 @@
   "bot_menu_settings_language": "🌐 Language",
   "bot_menu_settings_language_desc": "The language of the web app",
   "bot_menu_settings_channels_help": "Three channels split your events into trainings, tournaments and matches, and everything else.",
+  "bot_menu_settings_channels_off": "Your team does not use personal event channels. An admin can turn them on in the web app, in the team settings.",
   "bot_menu_settings_reminders_help": "You get a direct message when an event is close and you did not answer.",
   "bot_menu_settings_tap": "Tap a button to change it.",
   "bot_menu_settings_language_body": "Pick the language of the web app and of your notifications there. Green is the current one.\n\nThis menu uses the language of your Discord app.",
