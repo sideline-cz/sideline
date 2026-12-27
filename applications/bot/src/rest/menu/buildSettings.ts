@@ -44,7 +44,9 @@ export const buildEventSettings = (
       ? [
           `**${m.eventPrefs_channels({}, { locale })}: ${channelsLabel(s.personal_channels_split, locale)}**\n${m.bot_menu_settings_channels_help({}, { locale })}`,
         ]
-      : []),
+      : [
+          `**${m.eventPrefs_channels({}, { locale })}**\n${m.bot_menu_settings_channels_off({}, { locale })}`,
+        ]),
     `**${m.eventPrefs_reminders({}, { locale })}**\n${m.bot_menu_settings_reminders_help({}, { locale })}\n${reminders
       .map(({ toggle, label }) => `${mark(s[TOGGLES[toggle]])} ${label}`)
       .join('\n')}`,
