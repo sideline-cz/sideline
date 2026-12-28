@@ -25,11 +25,12 @@ import { DiscordREST, type DiscordRestService } from 'dfx/DiscordREST';
 import * as Ix from 'dfx/Interactions/index';
 import { Interaction } from 'dfx/Interactions/index';
 import * as DiscordTypes from 'dfx/types';
-import { Effect, Metric, Option } from 'effect';
-import { userLocale } from '~/locale.js';
+import { Effect, Metric, Option, Semaphore } from 'effect';
+import { guildLocale, userLocale } from '~/locale.js';
 import { discordInteractionsTotal } from '~/metrics.js';
 import { asRecord } from '~/rest/recordProbe.js';
 import { buildChainMessage } from '~/rest/rules/buildChainMessage.js';
+import { buildQuizMessage, completedByOf } from '~/rest/rules/buildQuizMessage.js';
 import { filesField } from '~/rest/rules/clips.js';
 import { quizPerms } from '~/rest/rules/perms.js';
 import { scenarioById } from '~/rest/rules/pickScenario.js';
@@ -83,6 +84,53 @@ const replyWebhook = (
       ),
     );
   return files.length === 0 ? update : rest.withFiles([...files])(update);
+};
+
+// ponytail: one global lock for the read-modify-write below, so two people
+// finishing at once cannot drop each other's name. Per-message locks if the
+// bot ever runs more than one instance or this becomes hot.
+const completedLock = Semaphore.makeUnsafe(1);
+
+/**
+ * Adds the presser to the "completed by" list on the shared daily post.
+ *
+ * The chain is an ephemeral reply to the post's button, so Discord records
+ * the post's id as `interacted_message_id` on it. A `/rules` chain answers a
+ * slash command instead and has no such id, so it is skipped — it has no
+ * shared message to mark. Best-effort: a failure here must never touch the
+ * participant's own chain.
+ */
+const markQuizCompleted = (
+  rest: DiscordRestService,
+  interaction: DiscordTypes.APIInteraction,
+  scenario: NonNullable<ReturnType<typeof scenarioById>>,
+  userId: string,
+) => {
+  const meta = asRecord(asRecord(interaction.message)?.interaction_metadata);
+  const messageId = meta?.interacted_message_id;
+  const channelId = interaction.channel?.id ?? interaction.channel_id;
+  if (typeof messageId !== 'string' || channelId === undefined) return Effect.void;
+  return rest.getMessage(channelId, messageId).pipe(
+    Effect.flatMap((message) => {
+      const done = completedByOf(message.embeds);
+      if (done.includes(userId)) return Effect.void;
+      const { embeds, components } = buildQuizMessage(scenario, guildLocale(interaction), [
+        ...done,
+        userId,
+      ]);
+      return rest.updateMessage(channelId, messageId, {
+        embeds: [...embeds],
+        components: [...components],
+        // The embed points at `attachment://<clip>.gif`. An edit that does not
+        // list that attachment leaves the reference dangling, and Discord
+        // drops the GIF out of the embed into the message body.
+        attachments: message.attachments.map((a) => ({ id: a.id })),
+        allowed_mentions: { parse: [] },
+      });
+    }),
+    completedLock.withPermits(1),
+    Effect.catchCause((cause) => Effect.logWarning('Rules: could not mark quiz completed', cause)),
+  );
 };
 
 /** A stale or hand-crafted `custom_id` — reply ephemerally rather than
@@ -238,7 +286,12 @@ export const RulesStepButton = Effect.Do.pipe(
       ),
     );
 
-    return Effect.as(Effect.forkDetach(submitAndRender), deferredUpdateMessage);
+    return Effect.forkDetach(submitAndRender).pipe(
+      Effect.andThen(
+        Effect.forkDetach(markQuizCompleted(rest, interaction, scenario, userId.value)),
+      ),
+      Effect.as(deferredUpdateMessage),
+    );
   }),
 );
 

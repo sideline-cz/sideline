@@ -1091,6 +1091,7 @@
   "bot_rules_none_found": "Pro tento balíček se nenašla žádná situace.",
   "bot_rules_not_linked": "Neuloženo — nejdřív si v Sideline propoj účet na Discordu.",
   "bot_rules_opt_package_desc": "Omezit situaci na jeden balíček",
+  "bot_rules_quiz_completed": "✅ Splněno ({count})",
   "bot_rules_quiz_footer": "Pravidla WFDF Ultimate 2025–2028 · odpovídat může kdokoli",
   "bot_rules_quiz_prompt": "Klikni na **Odpovědět** — tvoje kroky uvidíš jen ty.",
   "bot_rules_save_failed": "Tento pokus se nepodařilo uložit — odpovědi výše ale platí.",
