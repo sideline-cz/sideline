@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.64.0
+
+### 🚀 Features
+- explain in /menu why the event channel switch is missing (#878)
+
 ## 0.63.0
 
 ### 🚀 Features
