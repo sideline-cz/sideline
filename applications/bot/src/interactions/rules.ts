@@ -114,19 +114,22 @@ const markQuizCompleted = (
     Effect.flatMap((message) => {
       const done = completedByOf(message.embeds);
       if (done.includes(userId)) return Effect.void;
-      const { embeds, components } = buildQuizMessage(scenario, guildLocale(interaction), [
+      const { embeds, components, files } = buildQuizMessage(scenario, guildLocale(interaction), [
         ...done,
         userId,
       ]);
-      return rest.updateMessage(channelId, messageId, {
+      // The embed points at `attachment://<clip>.gif`, so the edit must carry
+      // that attachment. Discord leaves an attachment that an embed uses out
+      // of `message.attachments`, so it cannot be kept by id: an edit that
+      // omits it moves the GIF out of the embed, and an empty list deletes it.
+      // Upload the clip again instead; `withFiles` sends it as `files[0]`.
+      const update = rest.updateMessage(channelId, messageId, {
         embeds: [...embeds],
         components: [...components],
-        // The embed points at `attachment://<clip>.gif`. An edit that does not
-        // list that attachment leaves the reference dangling, and Discord
-        // drops the GIF out of the embed into the message body.
-        attachments: message.attachments.map((a) => ({ id: a.id })),
+        attachments: files.map((f, i) => ({ id: String(i), filename: f.name })),
         allowed_mentions: { parse: [] },
       });
+      return files.length === 0 ? update : rest.withFiles([...files])(update);
     }),
     completedLock.withPermits(1),
     Effect.catchCause((cause) => Effect.logWarning('Rules: could not mark quiz completed', cause)),
