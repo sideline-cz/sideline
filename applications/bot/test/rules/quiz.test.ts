@@ -18,7 +18,7 @@ import type { Scenario } from '@sideline/rules';
 import { text } from '@sideline/rules';
 import { describe, expect, it } from 'vitest';
 import { buildChainMessage } from '~/rest/rules/buildChainMessage.js';
-import { buildQuizMessage } from '~/rest/rules/buildQuizMessage.js';
+import { buildQuizMessage, completedByOf } from '~/rest/rules/buildQuizMessage.js';
 import { quizPerms } from '~/rest/rules/perms.js';
 import { ALL_SCENARIOS, pickScenario, scenarioById } from '~/rest/rules/pickScenario.js';
 import {
@@ -155,6 +155,13 @@ describe('buildQuizMessage — the shared, public half', () => {
       }
     }
     expect(rendered).not.toContain(text(sc.explain, locale));
+  });
+
+  it('round-trips who completed it through the message itself', () => {
+    const sc = multiStep();
+    expect(completedByOf(buildQuizMessage(sc, locale).embeds)).toEqual([]);
+    const { embeds } = buildQuizMessage(sc, locale, ['111', '222']);
+    expect(completedByOf(embeds)).toEqual(['111', '222']);
   });
 });
 

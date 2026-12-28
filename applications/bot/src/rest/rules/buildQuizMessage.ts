@@ -33,9 +33,20 @@ const EMBED_FIELD_VALUE_MAX = 1024;
 export const truncate = (value: string, max: number): string =>
   value.length <= max ? value : `${value.slice(0, max - 1)}…`;
 
+/** Discord user ids read back from the "completed by" field. The public
+ * message itself is the only record — see `markQuizCompleted`. */
+export const completedByOf = (
+  embeds: ReadonlyArray<{ fields?: ReadonlyArray<{ value: string }> | null | undefined }>,
+): ReadonlyArray<string> =>
+  (embeds[0]?.fields ?? []).flatMap((f) =>
+    [...f.value.matchAll(/<@(\d+)>/g)].map((x) => x[1] ?? ''),
+  );
+
 export const buildQuizMessage = (
   scenario: Scenario,
   locale: Locale,
+  /** Who finished their chain on this post. Completion only, never the result. */
+  completedBy: ReadonlyArray<string> = [],
 ): {
   embeds: ReadonlyArray<Discord.RichEmbed>;
   components: ReadonlyArray<Discord.ActionRowComponentForMessageRequest>;
@@ -64,6 +75,16 @@ export const buildQuizMessage = (
         // rejected by Discord.
         value: m.bot_rules_quiz_prompt({}, { locale }),
       },
+      ...(completedBy.length === 0
+        ? []
+        : [
+            {
+              name: m.bot_rules_quiz_completed({ count: completedBy.length }, { locale }),
+              // ponytail: ~45 mentions fit in 1024 chars; past that the tail is
+              // cut and those ids drop out of the record. Fine for team sizes.
+              value: truncate(completedBy.map((id) => `<@${id}>`).join(' '), EMBED_FIELD_VALUE_MAX),
+            },
+          ]),
     ],
     ...(clip === undefined ? {} : { image: { url: clip.url } }),
     footer: { text: m.bot_rules_quiz_footer({}, { locale }) },

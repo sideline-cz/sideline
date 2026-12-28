@@ -1200,6 +1200,7 @@
   "bot_rules_none_found": "No situation found for that package.",
   "bot_rules_not_linked": "Not saved — link your Discord account in Sideline first.",
   "bot_rules_opt_package_desc": "Limit the situation to one package",
+  "bot_rules_quiz_completed": "✅ Completed ({count})",
   "bot_rules_quiz_footer": "WFDF Rules of Ultimate 2025–2028 · anyone can answer",
   "bot_rules_quiz_prompt": "Press **Answer** — your steps are private to you.",
   "bot_rules_save_failed": "Could not save this run — your answers above are still correct.",
