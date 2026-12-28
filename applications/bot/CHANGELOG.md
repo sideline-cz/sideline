@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65.1
+
+### 🐛 Fixes
+- keep the rules quiz GIF when marking a completion (#884)
+
 ## 0.65.0
 
 ### 🚀 Features
